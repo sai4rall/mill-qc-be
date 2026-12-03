@@ -1,0 +1,19 @@
+# Tests run against in-memory H2 in PostgreSQL mode with the same Flyway migrations (and the demo reports) — no database server needed.
+spring:
+  datasource:
+    url: jdbc:h2:mem:qctest;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+app:
+  seed:
+    demo-history: false
+    require-password-change: false
+    # Test-only starter passwords (the in-memory test database only).
+    dev-admin-password: TestDevAdmin1
+    admin-password: TestAdmin1
+    qc-password: TestQuality1
+    viewer-password: TestViewer1
+  jwt:
+    secret: test_only_jwt_secret_key_that_is_definitely_at_least_256_bits_long_0123456789

@@ -1,0 +1,842 @@
+package com.pafpl.qc.integration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.io.ByteArrayInputStream;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * End-to-end through the HTTP API on H2 with the real Flyway migrations. The sample day (11-11-2026) is the plant's
+ * own sheets, so the averages and highlights are checked against what the paper report shows.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class QualityReportsIntegrationTest {
+
+    private static final String SAMPLE_DAY = "2026-11-11";
+
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper json;
+    @Autowired private com.pafpl.qc.repository.UserSessionRepository sessionRepo;
+    @Autowired private com.pafpl.qc.repository.TruckSampleRepository sampleRepo;
+
+    @Test
+    @Order(1)
+    void sampleRiceReportMatchesTheSheet() throws Exception {
+        String viewer = login("viewer", "TestViewer1");
+        long unit = unitId(viewer);
+        JsonNode report = call(get("/api/rice-reports?unitId=" + unit + "&date=" + SAMPLE_DAY + "&shift=DAY"), viewer, null, 200);
+
+        assertThat(report.get("status").asText()).isEqualTo("SUBMITTED");
+        assertThat(report.get("lines")).hasSize(4);
+        JsonNode rm1 = report.get("lines").get(0), rm4 = report.get("lines").get(3);
+        assertThat(rm1.get("lineCode").asText()).isEqualTo("RM-1");
+        assertThat(rm1.get("varietyLabel").asText()).isEqualTo("B/1010");
+        assertThat(rm1.get("readings")).hasSize(4);
+        // The average row of the sheet for RM-1.
+        Map<String, String> expected = Map.of("brownRiceBroken", "5.00", "vta1Broken", "5.75", "silky1Broken", "9.23", "silky2Dd", "6.10",
+                "finalBroken", "5.08", "finalDd", "2.35", "rejectionWhite", "17.50", "rejectionPaddy", "0.00", "mc", "13.98", "kett", "30.75");
+        expected.forEach((key, value) -> assertThat(rm1.get("averages").get(key).decimalValue()).as(key).isEqualByComparingTo(value));
+        assertThat(rm1.get("yielding").decimalValue()).isEqualByComparingTo("59.97");
+        // RM-4 has blanks in the first three rows: the average is over the one value entered.
+        assertThat(rm4.get("readings").get(0).get("values").get("brownRiceBroken").isNull()).isTrue();
+        assertThat(rm4.get("averages").get("brownRiceBroken").decimalValue()).isEqualByComparingTo("7.30");
+        assertThat(rm4.get("averages").get("silky1Broken").decimalValue()).isEqualByComparingTo("13.00");
+        // One reading is over the starter limits: RM-3 final broken 8.10 (limit 8).
+        assertThat(report.get("outOfLimitCount").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    @Order(2)
+    void sampleDryerReportMatchesTheSheet() throws Exception {
+        String viewer = login("viewer", "TestViewer1");
+        JsonNode report = call(get("/api/dryer-reports?unitId=" + unitId(viewer) + "&date=" + SAMPLE_DAY), viewer, null, 200);
+
+        assertThat(report.get("sections")).hasSize(5);
+        JsonNode pb1 = report.get("sections").get(0), ip4 = report.get("sections").get(2);
+        assertThat(pb1.get("lineCode").asText()).isEqualTo("PB-1");
+        assertThat(pb1.get("rows")).hasSize(13);
+        assertThat(pb1.get("rows").get(0).get("operator").asText()).isEqualTo("ABHISHEK");
+        assertThat(pb1.get("averages").get("mc").decimalValue()).isEqualByComparingTo("12.42");     // sheet: 12.4
+        assertThat(pb1.get("averages").get("broken").decimalValue()).isEqualByComparingTo("5.85");  // sheet: 5.8
+        assertThat(pb1.get("averages").get("halfBoiled").decimalValue()).isEqualByComparingTo("2.25"); // two values entered
+        assertThat(pb1.get("averages").has("batchHours")).isFalse();                                // not averaged on the sheet
+        assertThat(ip4.get("defectLabel").asText()).isEqualTo("Chakey");
+        assertThat(ip4.get("averages").get("cracks").decimalValue()).isEqualByComparingTo("7.50");
+        assertThat(ip4.get("averages").has("overBoiled")).isFalse();                                // column left blank
+        // Highlighted like the sheet: PB-1 broken 9.0, 10.5, 8.0, 9.5 and ADM 8.5, 7.5; PB-2 broken 7.0 and DD 10.5.
+        assertThat(report.get("outOfLimitCount").asInt()).isEqualTo(8);
+    }
+
+    @Test
+    @Order(3)
+    void recordsSubmitsLocksAndReopensARiceReport() throws Exception {
+        String qc = login("qc", "TestQuality1"), admin = login("admin", "TestAdmin1"), viewer = login("viewer", "TestViewer1");
+        long unit = unitId(qc);
+        long rm1 = lineId(qc, "RM-1"), pb1 = lineId(qc, "PB-1");
+        String day = LocalDate.now().minusDays(1).toString();
+
+        // Nothing yet for that day.
+        call(get("/api/rice-reports?unitId=" + unit + "&date=" + day + "&shift=DAY"), qc, null, 204);
+
+        // A viewer cannot record; validation rejects bad input.
+        call(put("/api/rice-reports"), viewer, riceBody(unit, day, rm1, "09:00", Map.of("finalBroken", 5.2)), 403);
+        call(put("/api/rice-reports"), qc, riceBody(unit, LocalDate.now().plusDays(3).toString(), rm1, "09:00", Map.of("mc", 13)), 400);
+        call(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, "9am", Map.of("mc", 13)), 400);
+        call(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, "09:00", Map.of("mc", 1000)), 400);
+        call(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, "09:00", Map.of("moisture", 13)), 400);   // unknown reading
+        call(put("/api/rice-reports"), qc, riceBody(unit, day, pb1, "09:00", Map.of("mc", 13)), 404);         // a dryer line
+
+        // Save a draft: MC 15.2 is over the limit (12 to 14.5); the empty 12:00 row is not stored.
+        Map<String, Object> body = riceBody(unit, day, rm1, "09:00", Map.of("finalBroken", 5.2, "mc", 15.2));
+        ((List<Object>) ((Map<String, Object>) ((List<Object>) body.get("lines")).get(0)).get("readings")).add(Map.of("time", "12:00", "values", Map.of()));
+        JsonNode saved = call(put("/api/rice-reports"), qc, body, 200);
+        long id = saved.get("id").asLong();
+        assertThat(saved.get("status").asText()).isEqualTo("DRAFT");
+        assertThat(saved.get("lines").get(0).get("readings")).hasSize(1);
+        assertThat(saved.get("outOfLimitCount").asInt()).isEqualTo(1);
+        assertThat(saved.get("audit").get("createdBy").asText()).isEqualTo("qc");
+
+        // Saving again needs the version the screen loaded: without it, or with an old one, it is refused (someone else's
+        // work would be overwritten); with it, the contents of the same report are replaced.
+        Map<String, Object> next = riceBody(unit, day, rm1, "09:00", Map.of("finalBroken", 5.4, "mc", 13.9));
+        call(put("/api/rice-reports"), qc, next, 409);
+        next.put("version", saved.get("version").asLong() - 1);
+        call(put("/api/rice-reports"), qc, next, 409);
+        next.put("version", saved.get("version").asLong());
+        JsonNode again = call(put("/api/rice-reports"), qc, next, 200);
+        assertThat(again.get("version").asLong()).isGreaterThan(saved.get("version").asLong());
+        call(put("/api/rice-reports"), admin, next, 409); // the same screen saved again after qc's save: out of date
+        assertThat(again.get("id").asLong()).isEqualTo(id);
+        assertThat(again.get("outOfLimitCount").asInt()).isZero();
+        assertThat(again.get("lines").get(0).get("averages").get("finalBroken").decimalValue()).isEqualByComparingTo("5.40");
+
+        // Submit locks it; only an admin can reopen.
+        assertThat(call(post("/api/rice-reports/" + id + "/submit"), qc, null, 200).get("audit").get("submittedBy").asText()).isEqualTo("qc");
+        call(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, "09:00", Map.of("mc", 13)), 409);
+        call(post("/api/rice-reports/" + id + "/reopen"), qc, null, 403);
+        call(delete("/api/rice-reports/" + id), qc, null, 403);
+        assertThat(call(post("/api/rice-reports/" + id + "/reopen"), admin, null, 200).get("status").asText()).isEqualTo("DRAFT");
+        call(delete("/api/rice-reports/" + id), qc, null, 204);
+        call(get("/api/rice-reports/" + id), qc, null, 404);
+    }
+
+    @Test
+    @Order(4)
+    void recordsADryerReportAndNumbersTheRows() throws Exception {
+        String qc = login("qc", "TestQuality1");
+        long unit = unitId(qc);
+        long pb1 = lineId(qc, "PB-1");
+        String day = LocalDate.now().minusDays(1).toString();
+
+        List<Object> rows = new ArrayList<>();
+        rows.add(row("09:50", "140", Map.of("mc", 12.2, "broken", 9.0, "dd", 4.0, "adm", 8.5)));
+        rows.add(Map.of("values", Map.of()));                                             // an untouched grid row
+        rows.add(row("10:00", "141", Map.of("mc", 12.4, "broken", 5.0, "dd", 5.0)));
+        Map<String, Object> body = Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb1, "rows", rows)));
+
+        JsonNode saved = call(put("/api/dryer-reports"), qc, body, 200);
+        JsonNode section = saved.get("sections").get(0);
+        assertThat(section.get("rows")).hasSize(2);
+        assertThat(section.get("rows").get(1).get("serialNo").asInt()).isEqualTo(2);
+        assertThat(section.get("rows").get(0).get("variety").asText()).isEqualTo("1010");   // the line's default variety
+        assertThat(section.get("rows").get(0).get("operator").asText()).isEqualTo("LAL BABU");
+        assertThat(section.get("averages").get("broken").decimalValue()).isEqualByComparingTo("7.00");
+        assertThat(saved.get("outOfLimitCount").asInt()).isEqualTo(2);                       // broken 9.0 and ADM 8.5
+
+        long id = saved.get("id").asLong();
+        call(post("/api/dryer-reports/" + id + "/submit"), qc, null, 200);
+        call(put("/api/dryer-reports"), qc, body, 409);
+        call(post("/api/dryer-reports/" + id + "/reopen"), login("admin", "TestAdmin1"), null, 200);
+        call(delete("/api/dryer-reports/" + id), qc, null, 204);
+    }
+
+    @Test
+    @Order(5)
+    void listsReportsAndBuildsTheDashboard() throws Exception {
+        String viewer = login("viewer", "TestViewer1");
+        JsonNode all = call(get("/api/reports?from=2026-11-01&to=2026-11-11"), viewer, null, 200);
+        assertThat(all).hasSize(2);
+        assertThat(call(get("/api/reports?from=2026-11-01&to=2026-11-11&type=DRYER"), viewer, null, 200)).hasSize(1);
+        assertThat(call(get("/api/reports?from=2026-11-01&to=2026-11-11&status=DRAFT"), viewer, null, 200)).isEmpty();
+        assertThat(call(get("/api/reports?from=2026-11-01&to=2026-11-11&flagged=true"), viewer, null, 200)).hasSize(2);
+        call(get("/api/reports?from=2026-11-11&to=2026-11-01"), viewer, null, 400);
+        call(get("/api/reports?from=2020-01-01&to=2026-11-11"), viewer, null, 400);
+
+        JsonNode dash = call(get("/api/dashboard?from=2026-11-05&to=2026-11-11"), viewer, null, 200);
+        JsonNode kpis = dash.get("kpis");
+        assertThat(kpis.get("reports").asInt()).isEqualTo(2);
+        assertThat(kpis.get("outOfLimit").asInt()).isEqualTo(9);
+        assertThat(kpis.get("dryerBatches").asInt()).isEqualTo(33);
+        assertThat(kpis.get("riceYield").decimalValue()).isEqualByComparingTo("56.87"); // (59.97 + 55.58 + 55.14 + 56.77) / 4
+        assertThat(dash.get("previous").get("reports").asInt()).isZero();
+        assertThat(dash.get("riceTrend")).hasSize(4);
+        assertThat(dash.get("dryerTrend")).hasSize(5);
+        assertThat(dash.get("lines")).hasSize(9);
+        assertThat(dash.get("flags").get(0).get("parameter").asText()).isEqualTo("broken"); // most frequent
+        assertThat(dash.get("flags").get(0).get("count").asInt()).isEqualTo(5);
+    }
+
+    @Test
+    @Order(6)
+    void exportsExcelLaidOutLikeTheSheets() throws Exception {
+        String viewer = login("viewer", "TestViewer1");
+        long unit = unitId(viewer);
+        long riceId = call(get("/api/rice-reports?unitId=" + unit + "&date=" + SAMPLE_DAY + "&shift=DAY"), viewer, null, 200).get("id").asLong();
+        long dryerId = call(get("/api/dryer-reports?unitId=" + unit + "&date=" + SAMPLE_DAY), viewer, null, 200).get("id").asLong();
+
+        MvcResult rice = mvc.perform(get("/api/rice-reports/" + riceId + "/export.xlsx").header("Authorization", "Bearer " + viewer))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(rice.getResponse().getHeader("Content-Disposition")).contains("Rice_Analysis_Unit_1_2026-11-11_DAY.xlsx");
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(rice.getResponse().getContentAsByteArray()))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getRow(1).getCell(0).getStringCellValue()).isEqualTo("UNIT 1 DAY RICE ANALYSIS REPORT");
+            assertThat(sheet.getRow(2).getCell(0).getStringCellValue()).isEqualTo("DATE: 11-11-2026");
+            assertThat(sheet.getRow(4).getCell(0).getStringCellValue()).startsWith("RM-1");
+            assertThat(sheet.getRow(5).getCell(0).getStringCellValue()).isEqualTo("09:00 AM");
+            assertThat(sheet.getRow(5).getCell(1).getNumericCellValue()).isEqualTo(5.5);
+            assertThat(sheet.getRow(9).getCell(0).getStringCellValue()).isEqualTo("AVERAGE");
+            assertThat(sheet.getRow(9).getCell(15).getNumericCellValue()).isEqualTo(59.97); // yielding
+        }
+
+        MvcResult dryer = mvc.perform(get("/api/dryer-reports/" + dryerId + "/export.xlsx").header("Authorization", "Bearer " + viewer))
+                .andExpect(status().isOk()).andReturn();
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(dryer.getResponse().getContentAsByteArray()))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getRow(2).getCell(0).getStringCellValue()).isEqualTo("PB-1 [PARABOILING PROCESS]");
+            assertThat(sheet.getRow(4).getCell(13).getStringCellValue()).isEqualTo("ABHISHEK");
+            // Broken 9.0 on the first row is out of limit: filled dark red, as in the approved design.
+            assertThat(((org.apache.poi.xssf.usermodel.XSSFCellStyle) sheet.getRow(4).getCell(6).getCellStyle()).getFillForegroundColorColor().getARGBHex())
+                    .endsWith("9F3B2E");
+        }
+    }
+
+    @Test
+    @Order(7)
+    void adminManagesLimitsUsersAndMasters() throws Exception {
+        String admin = login("admin", "TestAdmin1"), qc = login("qc", "TestQuality1");
+        long unit = unitId(admin);
+
+        // Settings are admin-only.
+        call(put("/api/admin/limits"), qc, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", 7), 403);
+        call(get("/api/admin/users"), qc, null, 403);
+
+        // Tightening a limit recounts existing reports: RM-3 has final broken 8.10, 7.60, 7.80, 8.00 -> all four now out.
+        call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", 7), 200);
+        JsonNode rice = call(get("/api/rice-reports?unitId=" + unit + "&date=" + SAMPLE_DAY + "&shift=DAY"), admin, null, 200);
+        assertThat(rice.get("outOfLimitCount").asInt()).isEqualTo(4);
+        call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "minValue", 9, "maxValue", 7), 400);
+        call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "cracks", "maxValue", 7), 400); // not a rice reading
+        call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", 8), 200);
+
+        // A new account gets a generated password that works once handed over.
+        JsonNode created = call(post("/api/admin/users"), admin, Map.of("username", "lab.ravi", "fullName", "Ravi", "role", "QC_SUPERVISOR"), 201);
+        String password = created.get("generatedPassword").asText();
+        assertThat(password).hasSize(12);
+        String ravi = login("lab.ravi", password);
+        call(post("/api/admin/users"), admin, Map.of("username", "lab.ravi", "fullName", "Ravi", "role", "VIEWER"), 409);
+        call(post("/api/admin/users"), admin, Map.of("username", "Bad Name", "fullName", "x", "role", "VIEWER"), 400);
+
+        // The user picks a look and language, and changes the password; the old token stops working.
+        assertThat(call(put("/api/auth/preferences"), ravi, Map.of("theme", "control-room", "language", "te"), 200).get("theme").asText()).isEqualTo("control-room");
+        call(put("/api/auth/preferences"), ravi, Map.of("theme", "neon"), 400);
+        call(post("/api/auth/change-password"), ravi, Map.of("currentPassword", "wrong", "newPassword", "Newpass123"), 400);
+        call(post("/api/auth/change-password"), ravi, Map.of("currentPassword", password, "newPassword", "short1"), 400);
+        String fresh = call(post("/api/auth/change-password"), ravi, Map.of("currentPassword", password, "newPassword", "Newpass123"), 200).get("token").asText();
+        assertThat(call(get("/api/auth/me"), fresh, null, 200).get("language").asText()).isEqualTo("te");
+
+        // Deactivated users are signed out; the last admin cannot be removed.
+        long raviId = created.get("user").get("id").asLong();
+        call(put("/api/admin/users/" + raviId), admin, Map.of("fullName", "Ravi", "role", "QC_SUPERVISOR", "active", false), 200);
+        call(get("/api/auth/me"), fresh, null, 401);
+        long adminId = call(get("/api/auth/me"), admin, null, 200).get("id").asLong();
+        call(put("/api/admin/users/" + adminId), admin, Map.of("fullName", "Administrator", "role", "VIEWER", "active", true), 409);
+
+        // Masters: a new line appears in the bootstrap; duplicates are refused.
+        call(post("/api/admin/lines"), admin, Map.of("unitId", unit, "code", "rm-5", "lineType", "RICE", "defaultVariety", "R/BPT", "sortOrder", 5), 201);
+        call(post("/api/admin/lines"), admin, Map.of("unitId", unit, "code", "RM-5", "lineType", "RICE"), 409);
+        assertThat(lineId(admin, "RM-5")).isPositive();
+        call(post("/api/admin/lookups"), admin, Map.of("kind", "OPERATOR", "name", "  new   operator "), 201);
+        assertThat(call(get("/api/masters"), qc, null, 200).get("lookups").toString()).contains("NEW OPERATOR");
+    }
+
+    @Test
+    @Order(8)
+    void signInIsRequiredAndWrongPasswordsAreRefused() throws Exception {
+        call(get("/api/reports"), null, null, 401);
+        call(post("/api/auth/login"), null, Map.of("username", "admin", "password", "nope"), 401);
+        call(post("/api/auth/login"), null, Map.of("username", "", "password", ""), 400);
+        mvc.perform(get("/api/reports").header("Authorization", "Bearer not-a-token")).andExpect(status().isUnauthorized());
+    }
+
+
+    @Test
+    @Order(9)
+    void organizationsKeepTheirDataApartAndTheDevAdminManagesThem() throws Exception {
+        String dev = login("devadmin", "TestDevAdmin1"), admin = login("admin", "TestAdmin1");
+
+        // A dev admin belongs to no organization: it must choose one for ordinary screens.
+        call(get("/api/masters"), dev, null, 400);
+        call(get("/api/dev/orgs"), admin, null, 403);
+
+        // A new organization comes with its first unit and its first admin.
+        JsonNode created = call(post("/api/dev/orgs"), dev, Map.of("name", "Green Valley Mills", "adminUsername", "gv.admin", "adminFullName", "GV Admin"), 201);
+        long gvOrg = created.get("org").get("id").asLong();
+        assertThat(created.get("org").get("admins").asInt()).isEqualTo(1);
+        call(post("/api/dev/orgs"), dev, Map.of("name", "green valley mills", "adminUsername", "gv.other", "adminFullName", "Xavier"), 409);
+        String gv = firstLogin("gv.admin", created.get("admin").get("generatedPassword").asText());
+
+        // It sees only its own units, lines, reports and users.
+        JsonNode masters = call(get("/api/masters"), gv, null, 200);
+        assertThat(masters.get("units")).hasSize(1);
+        assertThat(masters.get("lines")).isEmpty();
+        assertThat(call(get("/api/reports?from=2026-11-01&to=" + SAMPLE_DAY), gv, null, 200)).isEmpty();
+        long pafplReport = call(get("/api/reports?from=2026-11-01&to=" + SAMPLE_DAY), admin, null, 200).get(0).get("id").asLong();
+        call(get("/api/rice-reports/" + pafplReport), gv, null, 404);
+        call(get("/api/dryer-reports/" + pafplReport), gv, null, 404);
+        long pafplUnit = unitId(admin);
+        call(get("/api/rice-reports?unitId=" + pafplUnit + "&date=" + SAMPLE_DAY + "&shift=DAY"), gv, null, 404);
+        JsonNode gvUsers = call(get("/api/admin/users"), gv, null, 200);
+        assertThat(gvUsers).hasSize(1);
+        long gvAdminId = gvUsers.get(0).get("id").asLong();
+
+        // Admins add, delete and reset users of their own organization only.
+        call(delete("/api/admin/users/" + gvAdminId), gv, null, 409); // not yourself
+        JsonNode clerk = call(post("/api/admin/users"), gv, Map.of("username", "gv.clerk", "fullName", "Clerk", "role", "VIEWER"), 201);
+        long clerkId = clerk.get("user").get("id").asLong();
+        call(delete("/api/admin/users/" + clerkId), admin, null, 404);      // another organization's user
+        call(post("/api/admin/users/" + clerkId + "/reset-password"), admin, null, 404);
+        call(post("/api/admin/users/" + clerkId + "/reset-password"), gv, null, 200);
+        call(delete("/api/admin/users/" + clerkId), gv, null, 204);
+        call(post("/api/auth/login"), null, Map.of("username", "gv.clerk", "password", clerk.get("generatedPassword").asText()), 401);
+        call(post("/api/admin/users"), gv, Map.of("username", "gv.dev", "fullName", "x", "role", "DEV_ADMIN"), 400);
+
+        // The dev admin works inside an organization by naming it: adds a second admin, then removes the first.
+        JsonNode second = callOrg(post("/api/admin/users"), dev, gvOrg, Map.of("username", "gv.second", "fullName", "Second", "role", "ADMIN"), 201);
+        assertThat(callOrg(get("/api/admin/users"), dev, gvOrg, null, 200)).hasSize(2);
+        callOrg(post("/api/admin/users/" + gvAdminId + "/reset-password"), dev, gvOrg, null, 200);
+        callOrg(delete("/api/admin/users/" + gvAdminId), dev, gvOrg, null, 204);
+        long secondId = second.get("user").get("id").asLong();
+        callOrg(delete("/api/admin/users/" + secondId), dev, gvOrg, null, 409); // the last admin stays
+        callOrg(get("/api/admin/users"), dev, 999_999, null, 404);
+
+        // Switching an organization off stops its users signing in.
+        String secondToken = login("gv.second", second.get("generatedPassword").asText());
+        call(put("/api/dev/orgs/" + gvOrg), dev, Map.of("name", "Green Valley Mills", "active", false), 200);
+        call(get("/api/auth/me"), secondToken, null, 401);
+        call(post("/api/auth/login"), null, Map.of("username", "gv.second", "password", second.get("generatedPassword").asText()), 403); // "account inactive"
+        assertThat(call(get("/api/auth/me"), dev, null, 200).get("role").asText()).isEqualTo("DEV_ADMIN");
+    }
+
+
+    @Test
+    @Order(10)
+    void supportUsersAreLoggedAndTheDevAdminCanRollAnythingBack() throws Exception {
+        String dev = login("devadmin", "TestDevAdmin1");
+
+        // The dev admin adds a support user; support works in an organization it names, with limited rights.
+        JsonNode created = call(post("/api/dev/staff"), dev, Map.of("username", "help.desk", "fullName", "Help Desk", "role", "SUPPORT"), 201);
+        String support = firstLogin("help.desk", created.get("generatedPassword").asText());
+        call(get("/api/dev/orgs"), support, null, 200);
+        call(get("/api/dev/users"), support, null, 403);
+        call(get("/api/dev/activity"), support, null, 403);
+        long org = 1;
+        callOrg(put("/api/admin/limits"), support, org, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", 7), 403);
+        callOrg(post("/api/admin/users"), support, org, Map.of("username", "x.y", "fullName", "x", "role", "VIEWER"), 403);
+
+        // Support resets a password and records a report (two autosaves).
+        long qcId = -1;
+        for (JsonNode u : callOrg(get("/api/admin/users"), support, org, null, 200)) if (u.get("username").asText().equals("qc")) qcId = u.get("id").asLong();
+        callOrg(post("/api/admin/users/" + qcId + "/reset-password"), support, org, null, 200);
+        call(post("/api/auth/login"), null, Map.of("username", "qc", "password", "TestQuality1"), 401);
+        long unit = callOrg(get("/api/masters"), support, org, null, 200).get("units").get(0).get("id").asLong();
+        long rm1 = -1;
+        for (JsonNode l : callOrg(get("/api/masters"), support, org, null, 200).get("lines")) if (l.get("code").asText().equals("RM-1")) rm1 = l.get("id").asLong();
+        String day = "2026-11-05";
+        JsonNode first = callOrg(put("/api/rice-reports"), support, org, riceBody(unit, day, rm1, "09:00", Map.of("mc", 13.1)), 200);
+        Map<String, Object> second = riceBody(unit, day, rm1, "09:00", Map.of("mc", 13.2));
+        second.put("version", first.get("version").asLong());
+        callOrg(put("/api/rice-reports"), support, org, second, 200);
+
+        // The dev admin sees all of it: the sign-in, the first password change, the reset, and one merged save.
+        JsonNode log = call(get("/api/dev/activity?actor=help.desk&from=2020-01-01"), dev, null, 200);
+        List<String> actions = new ArrayList<>();
+        log.forEach(e -> actions.add(e.get("action").asText()));
+        assertThat(actions).containsExactly("SAVE", "RESET_PASSWORD", "CHANGE_PASSWORD", "LOGIN");
+        JsonNode save = log.get(0), reset = log.get(1), signIn = log.get(3);
+        assertThat(signIn.get("canRollBack").asBoolean()).isFalse();
+        JsonNode detail = call(get("/api/dev/activity/" + reset.get("id").asLong()), dev, null, 200);
+        assertThat(detail.get("before").get("password").asText()).isEqualTo("(old password)"); // hashes never leave the server
+        assertThat(detail.get("after").get("password").asText()).isEqualTo("(new password)");
+
+        // Rolling back the save removes the report support created; rolling back the reset restores the old password.
+        call(post("/api/dev/activity/" + save.get("id").asLong() + "/rollback"), dev, null, 200);
+        assertThat(callOrg(get("/api/reports?from=" + day + "&to=" + day + "&type=RICE"), dev, org, null, 200)).isEmpty();
+        call(post("/api/dev/activity/" + save.get("id").asLong() + "/rollback"), dev, null, 409); // already rolled back
+        call(post("/api/dev/activity/" + reset.get("id").asLong() + "/rollback"), dev, null, 200);
+        login("qc", "TestQuality1");
+        call(post("/api/dev/activity/" + signIn.get("id").asLong() + "/rollback"), dev, null, 409);
+
+        // The dev admin can switch anyone off; an older change cannot be rolled back over a newer one.
+        long viewerId = -1;
+        for (JsonNode u : call(get("/api/dev/users"), dev, null, 200)) if (u.get("username").asText().equals("viewer")) viewerId = u.get("id").asLong();
+        call(put("/api/dev/users/" + viewerId + "/active"), dev, Map.of("active", false), 200);
+        call(post("/api/auth/login"), null, Map.of("username", "viewer", "password", "TestViewer1"), 403);
+        call(put("/api/dev/users/" + viewerId + "/active"), dev, Map.of("active", true), 200);
+        call(put("/api/dev/users/" + viewerId + "/active"), dev, Map.of("active", false), 200);
+        JsonNode changes = call(get("/api/dev/activity?targetType=USER&action=UPDATE&from=2020-01-01"), dev, null, 200);
+        long newest = changes.get(0).get("id").asLong(), older = changes.get(1).get("id").asLong();
+        assertThat(changes.get(1).get("canRollBack").asBoolean()).isFalse();
+        call(post("/api/dev/activity/" + older + "/rollback"), dev, null, 409);
+        call(post("/api/dev/activity/" + newest + "/rollback"), dev, null, 200);
+        login("viewer", "TestViewer1");
+        assertThat(call(get("/api/dev/activity?action=ROLLBACK&from=2020-01-01"), dev, null, 200)).hasSize(3);
+    }
+
+
+    @Test
+    @Order(11)
+    void theDevAdminSwitchesScreensOffForARoleOrOneUser() throws Exception {
+        String dev = login("devadmin", "TestDevAdmin1"), viewer = login("viewer", "TestViewer1"), qc = login("qc", "TestQuality1");
+        long viewerId = call(get("/api/auth/me"), viewer, null, 200).get("id").asLong();
+        long qcId = call(get("/api/auth/me"), qc, null, 200).get("id").asLong();
+        assertThat(call(get("/api/auth/me"), viewer, null, 200).get("screens").toString()).contains("DASHBOARD");
+
+        // Off for every viewer: the screen leaves their list and its API answers 403; other roles are untouched.
+        call(put("/api/dev/access/roles/VIEWER"), dev, Map.of("screen", "DASHBOARD", "enabled", false), 200);
+        assertThat(call(get("/api/auth/me"), viewer, null, 200).get("screens").toString()).doesNotContain("DASHBOARD");
+        call(get("/api/dashboard"), viewer, null, 403);
+        call(get("/api/dashboard"), qc, null, 200);
+
+        // A user's own switch wins over the role's.
+        JsonNode eff = call(put("/api/dev/access/users/" + viewerId), dev, Map.of("screen", "DASHBOARD", "enabled", true), 200);
+        assertThat(eff.get("source").get("DASHBOARD").asText()).isEqualTo("USER_RULE");
+        call(get("/api/dashboard"), viewer, null, 200);
+
+        // Recording off for one QC supervisor: they can still open reports from the reports screen.
+        call(put("/api/dev/access/users/" + qcId), dev, Map.of("screen", "RICE_ENTRY", "enabled", false), 200);
+        long unit = unitId(qc), rm1 = lineId(qc, "RM-1");
+        call(put("/api/rice-reports"), qc, riceBody(unit, "2026-11-04", rm1, "09:00", Map.of("mc", 13.0)), 403);
+        long report = call(get("/api/reports?type=RICE&from=2026-11-01&to=" + SAMPLE_DAY), qc, null, 200).get(0).get("id").asLong();
+        call(get("/api/rice-reports/" + report), qc, null, 200);
+        call(put("/api/dev/access/roles/RICE_REPORTS"), dev, Map.of("screen", "DASHBOARD", "enabled", false), 400); // not a role
+
+        // Screens a role never has, and dev admins, cannot be switched.
+        call(put("/api/dev/access/roles/VIEWER"), dev, Map.of("screen", "SETTINGS", "enabled", true), 400);
+        call(put("/api/dev/access/roles/DEV_ADMIN"), dev, Map.of("screen", "DASHBOARD", "enabled", false), 400);
+        call(get("/api/dev/access"), viewer, null, 403);
+
+        // Switches are in the activity log and can be rolled back; clearing returns to normal.
+        JsonNode last = call(get("/api/dev/activity?targetType=SCREEN_RULE&from=2020-01-01"), dev, null, 200).get(0);
+        call(post("/api/dev/activity/" + last.get("id").asLong() + "/rollback"), dev, null, 200); // qc may record again
+        call(put("/api/rice-reports"), qc, riceBody(unit, "2026-11-04", rm1, "09:00", Map.of("mc", 13.0)), 200);
+        call(put("/api/dev/access/users/" + viewerId), dev, Map.of("screen", "DASHBOARD"), 200);
+        call(get("/api/dashboard"), viewer, null, 403);
+        call(put("/api/dev/access/roles/VIEWER"), dev, Map.of("screen", "DASHBOARD"), 200);
+        call(get("/api/dashboard"), viewer, null, 200);
+        assertThat(call(get("/api/dev/access"), dev, null, 200).get("roles")).isEmpty();
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    @Test
+    @Order(12)
+    void oneSessionPerAccountSignOutAndInactivityAreEnforcedAndLogged() throws Exception {
+        String dev = login("devadmin", "TestDevAdmin1");
+        String first = login("viewer", "TestViewer1");
+
+        // A second sign-in to the same account is refused while the first is in use (only after the password is right).
+        call(post("/api/auth/login"), null, Map.of("username", "viewer", "password", "wrong"), 401);
+        JsonNode refused = call(post("/api/auth/login"), null, Map.of("username", "viewer", "password", "TestViewer1"), 409);
+        assertThat(refused.get("error").asText()).contains("already signed in");
+        call(get("/api/auth/me"), first, null, 200);
+
+        // Signing out ends the session on the server: the token stops working, and the account can sign in again.
+        mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + first)).andExpect(status().isNoContent());
+        call(get("/api/auth/me"), first, null, 401);
+        String second = call(post("/api/auth/login"), null, Map.of("username", "viewer", "password", "TestViewer1"), 200).get("token").asText();
+        SESSIONS.put("viewer", second);
+        assertThat(call(get("/api/auth/me"), second, null, 200).get("idleMinutes").asLong()).isEqualTo(5);
+
+        // Left alone past the time-out: signed out, and another device may sign in.
+        sessionRepo.findAll().stream().filter(x -> x.getEndedAt() == null).forEach(x -> {
+            x.setLastSeenAt(java.time.LocalDateTime.now().minusMinutes(6));
+            sessionRepo.save(x);
+        });
+        call(get("/api/auth/me"), second, null, 401);
+        SESSIONS.remove("devadmin");
+        dev = login("devadmin", "TestDevAdmin1");
+        String third = login("viewer", "TestViewer1");
+        call(get("/api/auth/me"), third, null, 200);
+        // An automatic refresh does not keep an idle session alive.
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + third).header("X-Background", "1")).andExpect(status().isOk());
+
+        List<String> actions = new ArrayList<>();
+        call(get("/api/dev/activity?actor=viewer&targetType=SESSION&from=2020-01-01"), dev, null, 200).forEach(e -> actions.add(e.get("action").asText()));
+        assertThat(actions).contains("LOGIN", "LOGOUT", "AUTO_LOGOUT", "LOGIN_BLOCKED");
+        JsonNode logout = call(get("/api/dev/activity?actor=viewer&action=LOGOUT&from=2020-01-01"), dev, null, 200).get(0);
+        call(post("/api/dev/activity/" + logout.get("id").asLong() + "/rollback"), dev, null, 409);
+    }
+
+    @Test
+    @Order(13)
+    void onlyTheDevAdminManagesAdminsAndAnOrganizationAlwaysKeepsOne() throws Exception {
+        String dev = login("devadmin", "TestDevAdmin1");
+        JsonNode created = call(post("/api/dev/orgs"), dev, Map.of("name", "Rules Mills", "adminUsername", "rm.admin", "adminFullName", "Rules Admin"), 201);
+        long org = created.get("org").get("id").asLong();
+        long firstId = created.get("admin").get("user").get("id").asLong();
+        String admin = firstLogin("rm.admin", created.get("admin").get("generatedPassword").asText());
+
+        // An organization's admin adds QC supervisors and viewers only: no support users (any organization), no admins.
+        call(post("/api/admin/users"), admin, Map.of("username", "rm.support", "fullName", "Sneaky Support", "role", "SUPPORT"), 400);
+        call(post("/api/admin/users"), admin, Map.of("username", "rm.boss", "fullName", "Another Admin", "role", "ADMIN"), 403);
+        JsonNode clerk = call(post("/api/admin/users"), admin, Map.of("username", "rm.clerk", "fullName", "Clerk", "role", "VIEWER"), 201);
+        long clerkId = clerk.get("user").get("id").asLong();
+        call(put("/api/admin/users/" + clerkId), admin, Map.of("fullName", "Clerk", "role", "SUPPORT", "active", true), 400);
+        call(put("/api/admin/users/" + clerkId), admin, Map.of("fullName", "Clerk", "role", "ADMIN", "active", true), 403);
+        call(put("/api/admin/users/" + clerkId), admin, Map.of("fullName", "Clerk", "role", "QC_SUPERVISOR", "active", true), 200);
+
+        // The dev admin adds a second admin; the first admin cannot change, switch off, reset or delete them.
+        JsonNode two = callOrg(post("/api/admin/users"), dev, org, Map.of("username", "rm.two", "fullName", "Second Admin", "role", "ADMIN"), 201);
+        long twoId = two.get("user").get("id").asLong();
+        call(put("/api/admin/users/" + twoId), admin, Map.of("fullName", "Second Admin", "role", "VIEWER", "active", true), 403);
+        call(put("/api/admin/users/" + twoId), admin, Map.of("fullName", "Second Admin", "role", "ADMIN", "active", false), 403);
+        call(post("/api/admin/users/" + twoId + "/reset-password"), admin, null, 403);
+        call(delete("/api/admin/users/" + twoId), admin, null, 403);
+        // Nor change their own role.
+        call(put("/api/admin/users/" + firstId), admin, Map.of("fullName", "Rules Admin", "role", "VIEWER", "active", true), 409);
+        call(put("/api/admin/users/" + firstId), admin, Map.of("fullName", "Rules Admin Renamed", "role", "ADMIN", "active", true), 200);
+
+        // Two dev-admin demotions at the same moment: the organization still keeps an admin.
+        java.util.concurrent.CyclicBarrier together = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        List<java.util.concurrent.Future<Integer>> results = new ArrayList<>();
+        for (long target : new long[]{firstId, twoId}) {
+            String dev0 = dev;
+            results.add(pool.submit(() -> {
+                together.await();
+                return statusOf(put("/api/admin/users/" + target).header("X-Org-Id", String.valueOf(org)), dev0, Map.of("fullName", "Demoted", "role", "VIEWER", "active", true));
+            }));
+        }
+        List<Integer> codes = new ArrayList<>();
+        for (var f : results) codes.add(f.get());
+        pool.shutdown();
+        assertThat(codes).containsExactlyInAnyOrder(200, 409);
+        long admins = 0;
+        for (JsonNode u : callOrg(get("/api/admin/users"), dev, org, null, 200)) if (u.get("role").asText().equals("ADMIN") && u.get("active").asBoolean()) admins++;
+        assertThat(admins).isEqualTo(1);
+    }
+
+    @Test
+    @Order(14)
+    void simultaneousEditsOfOneReportNeverFailWithAServerErrorOrOverwriteEachOther() throws Exception {
+        String qc = login("qc", "TestQuality1");
+        long unit = unitId(qc), rm1 = lineId(qc, "RM-1"), rm2 = lineId(qc, "RM-2");
+        String day = LocalDate.now().minusDays(333).toString(); // a day no other test uses
+
+        // Ten people start the same new report at the same moment: one creates it, the rest are told to reload (409).
+        int n = 10;
+        java.util.concurrent.CyclicBarrier together = new java.util.concurrent.CyclicBarrier(n);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(n);
+        List<java.util.concurrent.Future<Integer>> results = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            double v = 1 + i / 10.0;
+            results.add(pool.submit(() -> {
+                together.await();
+                return statusOf(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, "09:00", Map.of("finalBroken", v)));
+            }));
+        }
+        List<Integer> codes = new ArrayList<>();
+        for (var f : results) codes.add(f.get());
+        assertThat(codes).doesNotContain(500);
+        assertThat(codes.stream().filter(c -> c == 200).count()).as("codes %s", codes).isEqualTo(1);
+        JsonNode report = call(get("/api/rice-reports?unitId=" + unit + "&date=" + day + "&shift=DAY"), qc, null, 200);
+
+        // Ten saves from screens that all loaded the same version: exactly one wins, nobody's work is silently lost.
+        long version = report.get("version").asLong();
+        CyclicBarrierHolder.reset(n);
+        results.clear();
+        for (int i = 0; i < n; i++) {
+            Map<String, Object> body = riceBody(unit, day, i % 2 == 0 ? rm1 : rm2, "12:00", Map.of("finalBroken", 2 + i / 10.0));
+            body.put("version", version);
+            results.add(pool.submit(() -> {
+                CyclicBarrierHolder.barrier.await();
+                return statusOf(put("/api/rice-reports"), qc, body);
+            }));
+        }
+        codes.clear();
+        for (var f : results) codes.add(f.get());
+        assertThat(codes).doesNotContain(500);
+        assertThat(codes.stream().filter(c -> c == 200).count()).as("codes %s", codes).isEqualTo(1);
+
+        // Five submits at once: one submits, the others are told it is already locked.
+        long id = report.get("id").asLong();
+        CyclicBarrierHolder.reset(5);
+        results.clear();
+        for (int i = 0; i < 5; i++) results.add(pool.submit(() -> {
+            CyclicBarrierHolder.barrier.await();
+            return statusOf(post("/api/rice-reports/" + id + "/submit"), qc, null);
+        }));
+        codes.clear();
+        for (var f : results) codes.add(f.get());
+        pool.shutdown();
+        assertThat(codes).containsExactlyInAnyOrder(200, 409, 409, 409, 409);
+    }
+
+    @Test
+    @Order(15)
+    void everyFormRejectsBadCharactersAndNumbers() throws Exception {
+        String admin = login("admin", "TestAdmin1"), qc = login("qc", "TestQuality1");
+        long unit = unitId(qc), pb1 = lineId(qc, "PB-1"), rm1 = lineId(qc, "RM-1");
+        String day = LocalDate.now().minusDays(21).toString();
+        call(post("/api/admin/users"), admin, Map.of("username", "bad.name", "fullName", "R@vi <b>", "role", "VIEWER"), 400);
+        call(post("/api/admin/users"), admin, Map.of("username", "bad.name", "fullName", "R", "role", "VIEWER"), 400);
+        call(post("/api/admin/units"), admin, Map.of("name", "Unit; drop"), 400);
+        call(post("/api/admin/lines"), admin, Map.of("unitId", unit, "code", "RM 9!", "lineType", "RICE"), 400);
+        call(post("/api/admin/lookups"), admin, Map.of("kind", "OPERATOR", "name", "<script>"), 400);
+        call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", -1), 400);
+        call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", 5000), 400);
+        call(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, "09:00", Map.of("finalBroken", -1)), 400);
+        call(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, "09:00", Map.of("finalBroken", "12a")), 400);
+        call(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, "09:00", Map.of("finalBroken", 1.234)), 400);
+        Map<String, Object> bad = new HashMap<>(row("09:00", "1;DROP", Map.of("mc", 12)));
+        call(put("/api/dryer-reports"), qc, Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb1, "rows", List.of(bad)))), 400);
+        bad = new HashMap<>(row("09:00", "1", Map.of("mc", 12)));
+        bad.put("remarks", "<img src=x>");
+        call(put("/api/dryer-reports"), qc, Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb1, "rows", List.of(bad)))), 400);
+    }
+
+    @Test
+    @Order(16)
+    void sampleCollectorsRecordTrucksAndHandSamplesInAtTheLab() throws Exception {
+        String admin = login("admin", "TestAdmin1"), qc = login("qc", "TestQuality1"), viewer = login("viewer", "TestViewer1");
+        long unit = unitId(admin);
+
+        // An organization's admin adds a sample collector, who sees only the two sample screens.
+        JsonNode made = call(post("/api/admin/users"), admin, Map.of("username", "gate.ravi", "fullName", "Ravi Gate", "role", "SAMPLE_COLLECTOR"), 201);
+        String ravi = firstLogin("gate.ravi", made.get("generatedPassword").asText());
+        assertThat(call(get("/api/auth/me"), ravi, null, 200).get("screens").toString()).contains("SAMPLE_COLLECTION", "SAMPLES").doesNotContain("DASHBOARD", "RICE_ENTRY");
+        call(get("/api/dashboard"), ravi, null, 403);
+        call(get("/api/reports"), ravi, null, 403);
+        call(put("/api/rice-reports"), ravi, riceBody(unit, LocalDate.now().minusDays(2).toString(), lineId(admin, "RM-1"), "09:00", Map.of("mc", 13)), 403);
+
+        // Truck numbers: tidied up; letters, digits, spaces and dashes only, and a real number.
+        JsonNode first = call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", " ap 39  ta-1234 "), 201);
+        assertThat(first.get("truckNumber").asText()).isEqualTo("AP 39 TA-1234");
+        assertThat(first.get("repeatNo").asInt()).isEqualTo(1);
+        assertThat(first.get("collectedByName").asText()).isEqualTo("Ravi Gate");
+        call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", "AP@39<b>"), 400);
+        call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", "ABCDEF"), 400);
+        call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", ""), 400);
+        call(post("/api/samples"), viewer, Map.of("unitId", unit, "truckNumber", "AP 39 TA 9999"), 403);
+
+        // The same truck again today (written differently): a warning naming who collected it and when; nothing saved.
+        JsonNode warning = call(post("/api/samples"), qc, Map.of("unitId", unit, "truckNumber", "AP39TA1234"), 409);
+        assertThat(warning.get("code").asText()).isEqualTo("SAMPLE_ALREADY_COLLECTED");
+        assertThat(warning.get("error").asText()).contains("already collected today by Ravi Gate (gate.ravi) at");
+        assertThat(warning.get("earlier")).hasSize(1);
+        assertThat(call(get("/api/samples"), qc, null, 200)).hasSize(1);
+        // The second person may still record it.
+        JsonNode second = call(post("/api/samples"), qc, Map.of("unitId", unit, "truckNumber", "AP39TA1234", "confirmRepeat", true), 201);
+        assertThat(second.get("repeatNo").asInt()).isEqualTo(2);
+        assertThat(second.get("truckNumber").asText()).isEqualTo("AP 39 TA-1234"); // the day's first spelling
+        JsonNode list = call(get("/api/samples"), viewer, null, 200);
+        assertThat(list).hasSize(2);
+        assertThat(list.get(0).get("id").asLong()).isEqualTo(second.get("id").asLong()); // newest first
+
+        // Handed in at the lab, once.
+        long firstId = first.get("id").asLong(), secondId = second.get("id").asLong();
+        call(post("/api/samples/" + firstId + "/lab"), viewer, null, 403);
+        JsonNode atLab = call(post("/api/samples/" + firstId + "/lab"), ravi, null, 200);
+        assertThat(atLab.get("labSubmittedBy").asText()).isEqualTo("gate.ravi");
+        assertThat(call(post("/api/samples/" + firstId + "/lab"), qc, null, 409).get("error").asText()).contains("already marked as submitted at the lab by Ravi Gate");
+
+        // Removing: a collector only their own and only before the lab; at the lab only an admin.
+        call(delete("/api/samples/" + secondId), ravi, null, 403);
+        call(delete("/api/samples/" + firstId), ravi, null, 403);
+        call(delete("/api/samples/" + firstId), qc, null, 403);
+
+        // Two people record the same new truck at the same instant: one is recorded, the other is warned.
+        java.util.concurrent.CyclicBarrier together = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        List<java.util.concurrent.Future<Integer>> results = new ArrayList<>();
+        for (String token : List.of(ravi, qc)) results.add(pool.submit(() -> {
+            together.await();
+            return statusOf(post("/api/samples"), token, Map.of("unitId", unit, "truckNumber", "TS 07 UB 4321"));
+        }));
+        List<Integer> codes = new ArrayList<>();
+        for (var f : results) codes.add(f.get());
+        pool.shutdown();
+        assertThat(codes).containsExactlyInAnyOrder(201, 409);
+
+        // The dev admin sees it all and can roll the lab hand-in back.
+        String dev = login("devadmin", "TestDevAdmin1");
+        JsonNode log = call(get("/api/dev/activity?targetType=SAMPLE&from=2020-01-01"), dev, null, 200);
+        List<String> actions = new ArrayList<>();
+        log.forEach(e -> actions.add(e.get("action").asText()));
+        assertThat(actions).contains("COLLECT", "LAB_SUBMIT");
+        long labEntry = -1;
+        for (JsonNode e : log) if (e.get("action").asText().equals("LAB_SUBMIT")) labEntry = e.get("id").asLong();
+        call(post("/api/dev/activity/" + labEntry + "/rollback"), dev, null, 200);
+        JsonNode back = call(get("/api/samples"), qc, null, 200);
+        for (JsonNode x : back) if (x.get("id").asLong() == firstId) assertThat(x.get("labSubmittedAt").isNull()).isTrue();
+        call(delete("/api/samples/" + firstId), ravi, null, 204); // back before the lab: the collector may remove it
+    }
+
+    @Test
+    @Order(17)
+    void theTurnaroundReportShowsTimeToLabWithDateFiltersAndPages() throws Exception {
+        String admin = login("admin", "TestAdmin1"), qc = login("qc", "TestQuality1");
+        long unit = unitId(admin);
+        LocalDate today = com.pafpl.qc.config.AppTime.today();
+        java.time.LocalDateTime noon = today.atTime(12, 0);
+        // Known times: today 30 min and 90 min to the lab, plus one still waiting; yesterday 10 min; 8 days ago 60 min.
+        Object[][] made = {{today, noon, 30L}, {today, noon.plusMinutes(5), 90L}, {today, noon.plusMinutes(10), null},
+                           {today.minusDays(1), noon.minusDays(1), 10L}, {today.minusDays(8), noon.minusDays(8), 60L}};
+        int n = 0;
+        for (Object[] m : made) {
+            com.pafpl.qc.entity.TruckSample x = new com.pafpl.qc.entity.TruckSample();
+            x.setOrgId(1L); x.setUnitId(unit); x.setSampleDate((LocalDate) m[0]);
+            x.setTruckNumber("ZZ 01 T " + (1000 + n)); x.setTruckKey("ZZ01T" + (1000 + n)); n++;
+            x.setCollectedBy("qc"); x.setCollectedByName("QC Supervisor"); x.setCollectedAt((java.time.LocalDateTime) m[1]);
+            if (m[2] != null) {
+                x.setLabSubmittedBy("qc"); x.setLabSubmittedByName("QC Supervisor");
+                x.setLabSubmittedAt(((java.time.LocalDateTime) m[1]).plusMinutes((Long) m[2]));
+            }
+            sampleRepo.save(x);
+        }
+        String base = "/api/samples/report?truck=zz-01&";
+
+        // Only admins (and support / dev admin) open the report.
+        call(get(base), qc, null, 403);
+
+        // Today: three samples, two at the lab (30 and 90 min: average 60), one waiting.
+        JsonNode r = call(get(base + "from=" + today + "&to=" + today), admin, null, 200);
+        assertThat(r.get("summary").get("samples").asLong()).isEqualTo(3);
+        assertThat(r.get("summary").get("atLab").asLong()).isEqualTo(2);
+        assertThat(r.get("summary").get("waiting").asLong()).isEqualTo(1);
+        assertThat(r.get("summary").get("averageMinutes").asLong()).isEqualTo(60);
+        assertThat(r.get("summary").get("longestMinutes").asLong()).isEqualTo(90);
+        assertThat(r.get("rows").get(0).get("sample").get("truckNumber").asText()).isEqualTo("ZZ 01 T 1002"); // newest first
+        assertThat(r.get("rows").get(0).get("minutesToLab").isNull()).isTrue();
+        assertThat(r.get("rows").get(0).get("waitingMinutes").asLong()).isGreaterThanOrEqualTo(0);
+        assertThat(r.get("rows").get(1).get("minutesToLab").asLong()).isEqualTo(90);
+
+        // Yesterday only; last 7 days (today + yesterday); last 30 days (all five).
+        assertThat(call(get(base + "from=" + today.minusDays(1) + "&to=" + today.minusDays(1)), admin, null, 200).get("summary").get("averageMinutes").asLong()).isEqualTo(10);
+        assertThat(call(get(base + "from=" + today.minusDays(6) + "&to=" + today), admin, null, 200).get("totalRows").asLong()).isEqualTo(4);
+        JsonNode month = call(get(base + "from=" + today.minusDays(29) + "&to=" + today), admin, null, 200);
+        assertThat(month.get("totalRows").asLong()).isEqualTo(5);
+        assertThat(month.get("summary").get("medianMinutes").asLong()).isEqualTo(45); // 10, 30, 60, 90
+
+        // Filters: waiting only, at the lab only.
+        assertThat(call(get(base + "from=" + today.minusDays(29) + "&to=" + today + "&status=WAITING"), admin, null, 200).get("totalRows").asLong()).isEqualTo(1);
+        assertThat(call(get(base + "from=" + today.minusDays(29) + "&to=" + today + "&status=AT_LAB"), admin, null, 200).get("totalRows").asLong()).isEqualTo(4);
+
+        // Pages of two: three pages; the last holds one row; totals still cover all five.
+        JsonNode p3 = call(get(base + "from=" + today.minusDays(29) + "&to=" + today + "&size=2&page=2"), admin, null, 200);
+        assertThat(p3.get("totalPages").asInt()).isEqualTo(3);
+        assertThat(p3.get("rows")).hasSize(1);
+        assertThat(p3.get("rows").get(0).get("sample").get("truckNumber").asText()).isEqualTo("ZZ 01 T 1004");
+        assertThat(p3.get("summary").get("samples").asLong()).isEqualTo(5);
+
+        // Bad input is refused.
+        call(get(base + "from=" + today + "&to=" + today.minusDays(1)), admin, null, 400);
+        call(get(base + "from=" + today.minusDays(400) + "&to=" + today), admin, null, 400);
+        call(get(base + "size=500"), admin, null, 400);
+        call(get(base + "status=LOST"), admin, null, 400);
+        call(get("/api/samples/report?truck=" + java.net.URLEncoder.encode("1;drop", java.nio.charset.StandardCharsets.UTF_8)), admin, null, 400);
+    }
+
+    /** A barrier the concurrent steps of one test can share (re-created for each burst). */
+    private static final class CyclicBarrierHolder {
+        static java.util.concurrent.CyclicBarrier barrier;
+        static void reset(int parties) { barrier = new java.util.concurrent.CyclicBarrier(parties); }
+    }
+
+    private int statusOf(MockHttpServletRequestBuilder req, String token, Object body) throws Exception {
+        if (token != null) req.header("Authorization", "Bearer " + token);
+        if (body != null) req.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+        return mvc.perform(req).andReturn().getResponse().getStatus();
+    }
+
+    private static Map<String, Object> riceBody(long unit, String date, long lineId, String time, Map<String, Object> values) {
+        List<Object> readings = new ArrayList<>();
+        readings.add(Map.of("time", time, "values", values));
+        Map<String, Object> line = new HashMap<>(Map.of("lineId", lineId, "readings", readings));
+        return new HashMap<>(Map.of("unitId", unit, "reportDate", date, "shift", "DAY", "lines", List.of(line)));
+    }
+
+    private static Map<String, Object> row(String time, String batch, Map<String, Object> values) {
+        return Map.of("time", time, "batchNo", batch, "dryersNo", "3", "operator", " lal  babu ".toUpperCase(), "qcSupervisor", "M.PRASAD", "values", values);
+    }
+
+    private long unitId(String token) throws Exception {
+        return call(get("/api/masters"), token, null, 200).get("units").get(0).get("id").asLong();
+    }
+
+    private long lineId(String token, String code) throws Exception {
+        for (JsonNode line : call(get("/api/masters"), token, null, 200).get("lines")) {
+            if (line.get("code").asText().equals(code)) return line.get("id").asLong();
+        }
+        throw new AssertionError("No line " + code);
+    }
+
+    /** The last token each account signed in with (an account has one session at a time). */
+    private static final Map<String, String> SESSIONS = new HashMap<>();
+
+    /** Signs in, first signing out the account's earlier session from these tests (as a person would). */
+    private String login(String username, String password) throws Exception {
+        String previous = SESSIONS.remove(username);
+        if (previous != null) mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + previous));
+        String token = call(post("/api/auth/login"), null, Map.of("username", username, "password", password), 200).get("token").asText();
+        SESSIONS.put(username, token);
+        return token;
+    }
+
+    /** First sign-in with a generated password: nothing but choosing a new one is allowed until it is changed. */
+    private String firstLogin(String username, String generated) throws Exception {
+        String token = login(username, generated);
+        call(get("/api/masters"), token, null, 403);
+        String fresh = call(post("/api/auth/change-password"), token, Map.of("currentPassword", generated, "newPassword", "Chosen2026x"), 200).get("token").asText();
+        SESSIONS.put(username, fresh);
+        return fresh;
+    }
+
+    private JsonNode callOrg(MockHttpServletRequestBuilder req, String token, long orgId, Object body, int expected) throws Exception {
+        return call(req.header("X-Org-Id", String.valueOf(orgId)), token, body, expected);
+    }
+
+    private JsonNode call(MockHttpServletRequestBuilder req, String token, Object body, int expected) throws Exception {
+        if (token != null) req.header("Authorization", "Bearer " + token);
+        if (body != null) req.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+        String response = mvc.perform(req).andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
+        return response.isEmpty() ? null : json.readTree(response);
+    }
+}

@@ -1,0 +1,74 @@
+spring:
+  datasource:
+    # PostgreSQL. Local development: database qc_db, user qc / qc (see README). Set DB_URL / DB_USERNAME / DB_PASSWORD elsewhere.
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/qc_db}
+    username: ${DB_USERNAME:qc}
+    password: ${DB_PASSWORD:qc}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    # Flyway owns the schema (src/main/resources/db/migration); Hibernate never changes it.
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    show-sql: false
+  flyway:
+    enabled: true
+    # db/demo holds the sample 11-11-2026 reports. On a real installation set FLYWAY_LOCATIONS=classpath:db/migration.
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration,classpath:db/demo}
+
+server:
+  port: ${PORT:${SERVER_PORT:3002}}
+  # Listen on this machine only; set SERVER_ADDRESS=0.0.0.0 when a proxy on another host (Docker, IIS elsewhere) forwards to it.
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  # X-Forwarded-For / -Proto are believed only when the connection comes from a trusted proxy (nginx, IIS on this machine),
+  # so nobody can fake their address to get round the sign-in limits. TRUSTED_PROXIES is a regular expression of proxy IPs.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1|::1}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+# API documentation (/swagger-ui.html) is off unless API_DOCS_ENABLED=true (development only).
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:false}
+
+app:
+  # Business time zone: "today" for date validation (the plant is in India; servers usually run in UTC).
+  timezone: ${APP_TIMEZONE:Asia/Kolkata}
+  jwt:
+    # No default: set JWT_SECRET (32+ bytes). Without it a random per-run secret is used outside the prod profile.
+    secret: ${JWT_SECRET:}
+    expiration-ms: ${JWT_EXPIRATION_MS:43200000}   # 12 hours (one shift plus handover)
+  session:
+    # Sign out after this many minutes without activity (also the wait before the same account can sign in elsewhere
+    # when a browser was closed without signing out).
+    idle-minutes: ${SESSION_IDLE_MINUTES:5}
+  login:
+    max-failures-per-account-ip: ${LOGIN_MAX_FAILURES_ACCOUNT_IP:5}
+    max-failures-per-account: ${LOGIN_MAX_FAILURES_ACCOUNT:20}
+    max-failures-per-ip: ${LOGIN_MAX_FAILURES_IP:50}
+    lock-minutes: ${LOGIN_LOCK_MINUTES:15}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5174}
+  seed:
+    # First-start accounts (stored BCrypt-hashed). Set these for a new installation; any left empty gets a random
+    # password shown once in the startup log. Either way each account must choose its own password at the first sign-in.
+    # The dev admin manages every organization (creates them and their admins).
+    dev-admin-password: ${SEED_DEV_ADMIN_PASSWORD:}
+    admin-password: ${SEED_ADMIN_PASSWORD:}
+    qc-password: ${SEED_QC_PASSWORD:}
+    viewer-password: ${SEED_VIEWER_PASSWORD:}
+    # Demo only: made-up reports for the 10 days before the sample day (11-11-2026) so the dashboard shows a trend.
+    # Set SEED_DEMO_HISTORY=false on a real installation.
+    demo-history: ${SEED_DEMO_HISTORY:true}
+    # Starter accounts must choose their own password at the first sign-in.
+    require-password-change: ${SEED_REQUIRE_PASSWORD_CHANGE:true}
+
+logging:
+  level:
+    com.pafpl.qc: ${LOG_LEVEL:INFO}
