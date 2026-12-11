@@ -16,10 +16,13 @@ public final class Snapshots {
     public record UserSnap(Long id, Long orgId, String username, String fullName, Role role, boolean active, String password,
                            LocalDateTime passwordChangedAt, LocalDateTime createdAt,
                            /** Null in snapshots written before the flag existed (read as false). */
-                           Boolean mustChangePassword) {
+                           Boolean mustChangePassword,
+                           /** The assignment; null in snapshots written before it existed (read as the whole organization). */
+                           Long unitId, Boolean allLines, java.util.List<Long> lineIds) {
         public static UserSnap of(User u) {
             return new UserSnap(u.getId(), u.getOrgId(), u.getUsername(), u.getFullName(), u.getRole(), u.isActive(), u.getPassword(),
-                    u.getPasswordChangedAt(), u.getCreatedAt(), u.isMustChangePassword());
+                    u.getPasswordChangedAt(), u.getCreatedAt(), u.isMustChangePassword(),
+                    u.getUnitId(), u.isAllLines(), u.getLineIds().stream().sorted().toList());
         }
     }
 
@@ -37,6 +40,10 @@ public final class Snapshots {
 
     public record LookupSnap(Long id, Long orgId, LookupKind kind, String name, boolean active) {
         public static LookupSnap of(LookupItem i) { return new LookupSnap(i.getId(), i.getOrgId(), i.getKind(), i.getName(), i.isActive()); }
+    }
+
+    public record SourceSnap(Long id, Long orgId, String parameter, String name, int sortOrder, boolean active) {
+        public static SourceSnap of(com.pafpl.qc.entity.ParamSource s) { return new SourceSnap(s.getId(), s.getOrgId(), s.getParameter(), s.getName(), s.getSortOrder(), s.isActive()); }
     }
 
     /** A limit; min and max both null means "no limit set". */

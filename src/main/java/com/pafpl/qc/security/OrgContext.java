@@ -44,6 +44,14 @@ public class OrgContext {
         return role == Role.DEV_ADMIN || role == Role.SUPPORT;
     }
 
+    /** The unit and lines the current request may see; everything for rollback and for unlimited roles. */
+    public AccessScope scope() {
+        if (OVERRIDE.get() != null) return AccessScope.ALL;
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof UserPrincipal p)) return AccessScope.ALL;
+        return p.getScope();
+    }
+
     public Long orgId() {
         if (OVERRIDE.get() != null) return OVERRIDE.get();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();

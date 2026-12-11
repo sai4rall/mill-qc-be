@@ -25,6 +25,10 @@ public class RiceReportLine {
     @OneToMany(mappedBy = "reportLine", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("readingTime ASC")
     private List<RiceReading> readings = new ArrayList<>();
+    @Embedded
+    private LineState state = new LineState();
+
+    public LineState getState() { return state; }
 
     public Long getId() { return id; }
     public RiceReport getReport() { return report; }

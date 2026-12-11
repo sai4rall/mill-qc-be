@@ -1,2 +1,16 @@
 target
 *.log
+# Never copy secrets or backups into an image
+*.secret.yaml
+*.secret.yml
+secret.yaml
+secret.yml
+secrets.yaml
+secrets.yml
+secrets.env
+*.secrets.env
+kubeconfig
+*.kubeconfig
+*.dump
+k8s
+Jenkinsfile

@@ -44,6 +44,9 @@ public class RiceReading {
     private BigDecimal mc;
     @Column(precision = 6, scale = 2)
     private BigDecimal kett;
+    /** JSON {parameterKey: [source names]} for readings whose sample was not mixed; null when all were mixed. */
+    @Column(columnDefinition = "TEXT")
+    private String sources;
 
     public Long getId() { return id; }
     public RiceReportLine getReportLine() { return reportLine; }
@@ -78,4 +81,6 @@ public class RiceReading {
     public void setMc(BigDecimal mc) { this.mc = mc; }
     public BigDecimal getKett() { return kett; }
     public void setKett(BigDecimal kett) { this.kett = kett; }
+    public String getSources() { return sources; }
+    public void setSources(String sources) { this.sources = sources; }
 }

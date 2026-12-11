@@ -3,6 +3,7 @@ package com.pafpl.qc.dto;
 import com.pafpl.qc.domain.Enums.LookupKind;
 import com.pafpl.qc.domain.Enums.ReportType;
 import com.pafpl.qc.entity.LookupItem;
+import com.pafpl.qc.entity.ParamSource;
 import com.pafpl.qc.entity.ProcessLine;
 import com.pafpl.qc.entity.QualityLimit;
 import com.pafpl.qc.entity.Unit;
@@ -36,12 +37,20 @@ public final class MasterDtos {
         }
     }
 
-    /** A reading column: its key in the API, its heading, the merged heading above it (rice) and whether it is averaged. */
-    public record ParamDto(String key, String label, String group, boolean averaged) {}
+    /** Where a rice parameter's sample can be collected from. */
+    public record SourceDto(Long id, String parameter, String name, int sortOrder, boolean active) {
+        public static SourceDto from(ParamSource s) { return new SourceDto(s.getId(), s.getParameter(), s.getName(), s.getSortOrder(), s.isActive()); }
+    }
+
+    /**
+     * A reading column: its key in the API, its heading, the merged heading above it (rice), whether it is averaged
+     * and whether its sample sources are recorded (rice sections 3 and 4).
+     */
+    public record ParamDto(String key, String label, String group, boolean averaged, boolean sourced) {}
 
     /** Everything the screens need to draw the entry grids, in one call. */
     public record Bootstrap(List<UnitDto> units, List<LineDto> lines, List<LookupDto> lookups, List<LimitDto> limits,
-                            List<ParamDto> riceParams, List<ParamDto> dryerParams, List<String> riceTimes) {}
+                            List<ParamDto> riceParams, List<ParamDto> dryerParams, List<String> riceTimes, List<SourceDto> sources) {}
 
     public record UnitRequest(@NotBlank(message = "Name is required") @Size(max = 50, message = "Name must be at most 50 characters") @Pattern(regexp = Rules.LABEL, message = "Name: " + Rules.LABEL_MSG) String name,
                               Boolean active) {}
@@ -57,6 +66,16 @@ public final class MasterDtos {
 
     public record LookupRequest(@NotNull(message = "Kind is required") LookupKind kind,
                                 @NotBlank(message = "Name is required") @Size(max = 100, message = "Name must be at most 100 characters") @Pattern(regexp = Rules.LABEL, message = "Name: " + Rules.LABEL_MSG) String name,
+                                Boolean active) {}
+
+    /** A variety of the organization (support / dev admin only). */
+    public record VarietyRequest(@NotBlank(message = "Name is required") @Size(max = 100, message = "Name must be at most 100 characters") @Pattern(regexp = Rules.LABEL, message = "Name: " + Rules.LABEL_MSG) String name,
+                                 Boolean active) {}
+
+    /** A sample source of a rice parameter (support / dev admin only). */
+    public record SourceRequest(@NotBlank(message = "Parameter is required") @Pattern(regexp = Rules.PARAM, message = "Unknown parameter") String parameter,
+                                @NotBlank(message = "Name is required") @Size(max = 50, message = "Name must be at most 50 characters") @Pattern(regexp = Rules.LABEL, message = "Name: " + Rules.LABEL_MSG) String name,
+                                @Min(value = 0, message = "Order cannot be negative") @Max(value = 999, message = "Order must be at most 999") Integer sortOrder,
                                 Boolean active) {}
 
     /** Sets the range for a parameter (for one line, or for all lines when lineId is null). Both ends blank removes it. */

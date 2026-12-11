@@ -16,7 +16,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/admin")
-@Tag(name = "Settings (admin)", description = "Users, units, lines, pick-lists and quality limits. ADMIN only.")
+@Tag(name = "Settings (admin)", description = "Users, pick-lists and quality limits. Units and lines: /api/catalog (support).")
 public class AdminController {
 
     private final MasterService masters;
@@ -26,20 +26,6 @@ public class AdminController {
         this.masters = masters;
         this.users = users;
     }
-
-    @PostMapping("/units")
-    @ResponseStatus(HttpStatus.CREATED)
-    public UnitDto createUnit(@Valid @RequestBody UnitRequest request) { return masters.saveUnit(null, request); }
-
-    @PutMapping("/units/{id}")
-    public UnitDto updateUnit(@PathVariable Long id, @Valid @RequestBody UnitRequest request) { return masters.saveUnit(id, request); }
-
-    @PostMapping("/lines")
-    @ResponseStatus(HttpStatus.CREATED)
-    public LineDto createLine(@Valid @RequestBody LineRequest request) { return masters.saveLine(null, request); }
-
-    @PutMapping("/lines/{id}")
-    public LineDto updateLine(@PathVariable Long id, @Valid @RequestBody LineRequest request) { return masters.saveLine(id, request); }
 
     @PostMapping("/lookups")
     @ResponseStatus(HttpStatus.CREATED)

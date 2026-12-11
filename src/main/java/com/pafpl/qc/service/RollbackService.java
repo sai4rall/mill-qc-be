@@ -42,6 +42,7 @@ public class RollbackService {
     private final UnitRepository units;
     private final ProcessLineRepository lines;
     private final LookupItemRepository lookups;
+    private final com.pafpl.qc.repository.ParamSourceRepository sources;
     private final RiceReportService rice;
     private final DryerReportService dryer;
     private final MasterService masters;
@@ -51,7 +52,8 @@ public class RollbackService {
 
     public RollbackService(SampleService samples, ScreenAccessService screens, ActivityRepository log, ActivityLog activity, OrganizationRepository orgs, UserRepository users, UnitRepository units,
                            ProcessLineRepository lines, LookupItemRepository lookups, RiceReportService rice, DryerReportService dryer,
-                           MasterService masters, ObjectMapper json) {
+                           MasterService masters, ObjectMapper json, com.pafpl.qc.repository.ParamSourceRepository sources) {
+        this.sources = sources;
         this.log = log;
         this.activity = activity;
         this.orgs = orgs;
@@ -120,6 +122,7 @@ public class RollbackService {
             case "UNIT" -> restoreUnit(e);
             case "LINE" -> restoreLine(e);
             case "LOOKUP" -> restoreLookup(e);
+            case "SOURCE" -> restoreSource(e);
             case "LIMIT" -> restoreLimit(e);
             case "ORG" -> restoreOrg(e);
             case "SCREEN_RULE" -> {
@@ -161,6 +164,10 @@ public class RollbackService {
         u.setActive(before.active());
         u.setPassword(before.password());
         u.setMustChangePassword(Boolean.TRUE.equals(before.mustChangePassword()));
+        u.setUnitId(before.unitId());
+        u.setAllLines(before.allLines() == null || before.allLines());
+        u.getLineIds().clear();
+        if (before.lineIds() != null) u.getLineIds().addAll(before.lineIds());
         // Sessions issued after the change stop working, as after any password change.
         u.setPasswordChangedAt(java.time.LocalDateTime.now().minusSeconds(1).withNano(0));
         u.setCreatedAt(before.createdAt());
@@ -217,6 +224,21 @@ public class RollbackService {
         i.setName(before.name());
         i.setActive(before.active());
         return new Object[]{LookupSnap.of(i), now, "Put " + i.getName() + " back as it was"};
+    }
+
+    private Object[] restoreSource(ActivityEntry e) {
+        com.pafpl.qc.dto.Snapshots.SourceSnap before = activity.read(e.getBeforeJson(), com.pafpl.qc.dto.Snapshots.SourceSnap.class);
+        com.pafpl.qc.entity.ParamSource s = sources.findById(e.getTargetId()).orElseThrow(() -> new ResourceNotFoundException("Source not found"));
+        com.pafpl.qc.dto.Snapshots.SourceSnap now = com.pafpl.qc.dto.Snapshots.SourceSnap.of(s);
+        if (before == null) {
+            // Past readings may name it, so an added source is switched off rather than removed.
+            s.setActive(false);
+            return new Object[]{com.pafpl.qc.dto.Snapshots.SourceSnap.of(s), now, "Switched off source " + s.getName() + " again"};
+        }
+        s.setName(before.name());
+        s.setSortOrder(before.sortOrder());
+        s.setActive(before.active());
+        return new Object[]{com.pafpl.qc.dto.Snapshots.SourceSnap.of(s), now, "Put source " + s.getName() + " back as it was"};
     }
 
     private Object[] restoreLimit(ActivityEntry e) {

@@ -11,3 +11,17 @@ target/
 *.log
 .env
 .env.*
+
+# Kubernetes / Jenkins secrets: never commit these (the Secret is made on the server with backend/k8s/create-secret.sh)
+*.secret.yaml
+*.secret.yml
+secret.yaml
+secret.yml
+secrets.yaml
+secrets.yml
+secrets.env
+*.secrets.env
+kubeconfig
+*.kubeconfig
+# Database backups (pg_dump) hold all the data
+*.dump

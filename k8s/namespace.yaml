@@ -1,0 +1,5 @@
+# Everything of the Quality Check app lives in this namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mill-qc

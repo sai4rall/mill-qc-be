@@ -1,6 +1,7 @@
 package com.pafpl.qc.controller;
 
 import com.pafpl.qc.domain.Enums.Shift;
+import com.pafpl.qc.dto.ReportDtos.LineChoice;
 import com.pafpl.qc.dto.ReportDtos.RiceReportDto;
 import com.pafpl.qc.dto.ReportDtos.RiceReportRequest;
 import com.pafpl.qc.security.UserPrincipal;
@@ -51,14 +52,14 @@ public class RiceReportController {
 
     @PostMapping("/{id}/submit")
     @Operation(summary = "Submit (locks the report)")
-    public RiceReportDto submit(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal who) {
-        return service.submit(id, who);
+    public RiceReportDto submit(@PathVariable Long id, @Valid @RequestBody(required = false) LineChoice choice, @AuthenticationPrincipal UserPrincipal who) {
+        return service.submit(id, choice == null ? null : choice.lineIds(), who);
     }
 
     @PostMapping("/{id}/reopen")
     @Operation(summary = "Reopen a submitted report (admin)")
-    public RiceReportDto reopen(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal who) {
-        return service.reopen(id, who);
+    public RiceReportDto reopen(@PathVariable Long id, @Valid @RequestBody(required = false) LineChoice choice, @AuthenticationPrincipal UserPrincipal who) {
+        return service.reopen(id, choice == null ? null : choice.lineIds(), who);
     }
 
     @DeleteMapping("/{id}")

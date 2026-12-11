@@ -1,0 +1,15 @@
+# Settings that are not secret. Passwords and the JWT secret are in the Secret "qc-secrets" (see DEPLOY.md);
+# it is created once by hand and never stored in git.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qc-config
+  namespace: mill-qc
+data:
+  # The address people open in the browser (used for CORS; the app itself is served from the same address).
+  PUBLIC_URL: "http://localhost:30088"
+  # A real installation has no demo reports. Use "classpath:db/migration,classpath:db/demo" and "true" for a demo.
+  FLYWAY_LOCATIONS: "classpath:db/migration"
+  SEED_DEMO_HISTORY: "false"
+  SESSION_IDLE_MINUTES: "5"
+  APP_TIMEZONE: "Asia/Kolkata"

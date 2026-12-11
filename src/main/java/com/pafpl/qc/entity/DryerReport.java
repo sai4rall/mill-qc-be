@@ -45,6 +45,11 @@ public class DryerReport {
     @OneToMany(mappedBy = "report", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("lineId ASC, serialNo ASC")
     private List<DryerReading> readings = new ArrayList<>();
+    /** The state of each dryer line that has rows (submitted on its own). */
+    @OneToMany(mappedBy = "report", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<DryerReportLine> lines = new ArrayList<>();
+
+    public List<DryerReportLine> getLines() { return lines; }
 
     public Long getId() { return id; }
     public Long getUnitId() { return unitId; }

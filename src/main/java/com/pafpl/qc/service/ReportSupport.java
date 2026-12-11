@@ -45,11 +45,23 @@ public class ReportSupport {
         return org.orgId();
     }
 
-    /** A unit of the current organization; any other id is reported as not found. */
+    /** The unit and lines the current user may see (everything for admins and platform staff). */
+    public com.pafpl.qc.security.AccessScope scope() {
+        return org.scope();
+    }
+
+    /** A unit of the current organization that the user may see; any other id is reported as not found. */
     public Unit unit(Long id) {
         Long orgId = orgId();
-        return units.findById(id).filter(u -> u.getOrgId().equals(orgId))
+        com.pafpl.qc.security.AccessScope scope = scope();
+        return units.findById(id).filter(u -> u.getOrgId().equals(orgId) && scope.unit(u.getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Unit not found: " + id));
+    }
+
+    /** Whether the user may see (and, with a recording role, change) this line of the organization. */
+    public boolean canSee(Long lineId, Map<Long, ProcessLine> all) {
+        ProcessLine l = all.get(lineId);
+        return l != null && scope().line(l);
     }
 
     /** Fails as "not found" when the unit is not in the current organization (so other organizations' reports stay hidden). */
@@ -57,16 +69,20 @@ public class ReportSupport {
         if (!unitIds().contains(unitId)) throw new ResourceNotFoundException(what + " not found");
     }
 
+    /** The units of the current organization the user may see. */
     public Set<Long> unitIds() {
-        return unitIds(orgId());
+        com.pafpl.qc.security.AccessScope scope = scope();
+        return unitIds(orgId()).stream().filter(scope::unit).collect(Collectors.toSet());
     }
 
     public Set<Long> unitIds(Long orgId) {
         return units.findByOrgIdOrderByNameAsc(orgId).stream().map(Unit::getId).collect(Collectors.toSet());
     }
 
+    /** Names of the units the user may see. */
     public Map<Long, String> unitNames() {
-        return units.findByOrgIdOrderByNameAsc(orgId()).stream().collect(Collectors.toMap(Unit::getId, Unit::getName));
+        com.pafpl.qc.security.AccessScope scope = scope();
+        return units.findByOrgIdOrderByNameAsc(orgId()).stream().filter(u -> scope.unit(u.getId())).collect(Collectors.toMap(Unit::getId, Unit::getName));
     }
 
     /** Every line of the current organization by id, in sheet order (rice lines first, then by sort order). */
@@ -77,10 +93,10 @@ public class ReportSupport {
         return map;
     }
 
-    /** The line, which must belong to this unit and be of this kind. */
+    /** The line, which must belong to this unit, be of this kind and be one the user may see. */
     public ProcessLine line(Map<Long, ProcessLine> all, Long lineId, Long unitId, ReportType type) {
         ProcessLine line = all.get(lineId);
-        if (line == null || !line.getUnitId().equals(unitId) || line.getLineType() != type) {
+        if (line == null || !line.getUnitId().equals(unitId) || line.getLineType() != type || !scope().line(line)) {
             throw new ResourceNotFoundException("Line not found: " + lineId);
         }
         return line;

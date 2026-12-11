@@ -1,0 +1,78 @@
+# PostgreSQL 17 with its data on a persistent volume (kept when the pod or the app is redeployed).
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: mill-qc
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: mill-qc
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: qc_db
+            - name: POSTGRES_USER
+              value: qc
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qc-secrets
+                  key: DB_PASSWORD
+            # A sub-folder, so the volume's own lost+found folder does not stop the first start.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: TZ
+              value: Asia/Kolkata
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "qc", "-d", "qc_db"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "qc", "-d", "qc_db"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        # Uses the cluster's default storage class (see DEPLOY.md if the volume stays "Pending").
+        resources:
+          requests:
+            storage: 10Gi

@@ -32,5 +32,5 @@ public final class Rules {
     public static final String TRUCK_MSG = "Truck number: use only letters, digits, spaces or dashes (e.g. AP 39 TA 1234)";
 
     /** A reading key (finalBroken …). */
-    public static final String PARAM = "^[A-Za-z]{1,40}$";
+    public static final String PARAM = "^[A-Za-z][A-Za-z0-9]{0,39}$";
 }

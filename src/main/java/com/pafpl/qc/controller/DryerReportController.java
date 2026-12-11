@@ -1,6 +1,7 @@
 package com.pafpl.qc.controller;
 
 import com.pafpl.qc.dto.ReportDtos.DryerReportDto;
+import com.pafpl.qc.dto.ReportDtos.LineChoice;
 import com.pafpl.qc.dto.ReportDtos.DryerReportRequest;
 import com.pafpl.qc.security.UserPrincipal;
 import com.pafpl.qc.service.DryerReportService;
@@ -49,14 +50,14 @@ public class DryerReportController {
 
     @PostMapping("/{id}/submit")
     @Operation(summary = "Submit (locks the report)")
-    public DryerReportDto submit(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal who) {
-        return service.submit(id, who);
+    public DryerReportDto submit(@PathVariable Long id, @Valid @RequestBody(required = false) LineChoice choice, @AuthenticationPrincipal UserPrincipal who) {
+        return service.submit(id, choice == null ? null : choice.lineIds(), who);
     }
 
     @PostMapping("/{id}/reopen")
     @Operation(summary = "Reopen a submitted report (admin)")
-    public DryerReportDto reopen(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal who) {
-        return service.reopen(id, who);
+    public DryerReportDto reopen(@PathVariable Long id, @Valid @RequestBody(required = false) LineChoice choice, @AuthenticationPrincipal UserPrincipal who) {
+        return service.reopen(id, choice == null ? null : choice.lineIds(), who);
     }
 
     @DeleteMapping("/{id}")

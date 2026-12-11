@@ -20,6 +20,7 @@ import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -39,10 +40,13 @@ public class ExcelExportService {
 
     private final ReportSupport support;
     private final com.pafpl.qc.repository.OrganizationRepository orgs;
+    private final com.pafpl.qc.repository.ParamSourceRepository sources;
 
-    public ExcelExportService(ReportSupport support, com.pafpl.qc.repository.OrganizationRepository orgs) {
+    public ExcelExportService(ReportSupport support, com.pafpl.qc.repository.OrganizationRepository orgs,
+                              com.pafpl.qc.repository.ParamSourceRepository sources) {
         this.support = support;
         this.orgs = orgs;
+        this.sources = sources;
     }
 
     private String company() {
@@ -51,7 +55,7 @@ public class ExcelExportService {
 
     /** Fonts, fills and borders used by both sheets. */
     private static final class Styles {
-        final XSSFCellStyle title, subtitle, head, section, text, textBold, num, numFlag, avg, avgLabel;
+        final XSSFCellStyle title, subtitle, head, section, text, textBold, num, numFlag, avg, avgLabel, numSource, sourceLabel, sourceMixed, sourceNotMixed;
 
         Styles(XSSFWorkbook wb, String headHex, String sectionHex) {
             title = style(wb, 14, true, "1F7A55", "FFFFFF", HorizontalAlignment.CENTER, null);
@@ -65,6 +69,15 @@ public class ExcelExportService {
             numFlag = style(wb, 10, true, "9F3B2E", "FFFFFF", HorizontalAlignment.CENTER, "0.00");
             avg = style(wb, 10, true, "F2F2F2", "C00000", HorizontalAlignment.CENTER, "0.00");
             avgLabel = style(wb, 10, true, "F2F2F2", "C00000", HorizontalAlignment.CENTER, null);
+            // Sample not mixed (taken from only some of the sources): amber, so it is not confused with out-of-limit red.
+            numSource = style(wb, 10, true, "F6DFA4", "6B4A00", HorizontalAlignment.CENTER, "0.00");
+            // "Source" row under a reading: small grey text, the sources of a not-mixed sample in amber.
+            sourceLabel = style(wb, 8, false, "F7F6F1", "5F6862", HorizontalAlignment.LEFT, null);
+            sourceMixed = style(wb, 8, false, "F7F6F1", "5F6862", HorizontalAlignment.CENTER, null);
+            sourceNotMixed = style(wb, 8, true, "F6DFA4", "6B4A00", HorizontalAlignment.CENTER, null);
+            sourceLabel.getFont().setItalic(true);
+            sourceMixed.setWrapText(true);
+            sourceNotMixed.setWrapText(true);
         }
 
         private static XSSFCellStyle style(XSSFWorkbook wb, int size, boolean bold, String fillHex, String fontHex, HorizontalAlignment align, String format) {
@@ -100,6 +113,11 @@ public class ExcelExportService {
     public byte[] rice(RiceReportDto report) {
         LimitBook limits = support.limits(ReportType.RICE);
         RiceParam[] params = RiceParam.values();
+        // Parameters whose sample source is shown: recorded with a source and the organization has sources for it.
+        java.util.Set<RiceParam> shown = sources.findByOrgIdOrderByParameterAscSortOrderAscNameAsc(support.orgId()).stream()
+                .map(s -> RiceParam.byKey(s.getParameter()).orElse(null))
+                .filter(p -> p != null && p.sourced())
+                .collect(java.util.stream.Collectors.toCollection(() -> java.util.EnumSet.noneOf(RiceParam.class)));
         int lastCol = params.length + 1; // time + readings + yielding
         try (XSSFWorkbook wb = new XSSFWorkbook()) {
             Styles st = new Styles(wb, "F2DCDB", "EBF1DE");
@@ -137,11 +155,27 @@ public class ExcelExportService {
                 for (RiceReadingDto reading : line.readings()) {
                     Row row = sheet.createRow(r++);
                     cell(row, 0, time12(reading.time()), st.textBold);
+                    Map<String, List<String>> chosen = reading.sources() == null ? Map.of() : reading.sources();
                     for (int i = 0; i < params.length; i++) {
                         BigDecimal v = reading.values().get(params[i].key());
-                        number(row, i + 1, v, limits.isOut(line.lineId(), params[i].key(), v) ? st.numFlag : st.num, st.text);
+                        boolean notMixed = v != null && chosen.containsKey(params[i].key());
+                        number(row, i + 1, v, limits.isOut(line.lineId(), params[i].key(), v) ? st.numFlag : notMixed ? st.numSource : st.num, st.text);
                     }
                     cell(row, lastCol, "", st.text);
+                    // Under it, for readings with a sample source: "Mixed" or the sources the sample came from.
+                    boolean anySource = false;
+                    for (RiceParam p : params) anySource |= shown.contains(p) && reading.values().get(p.key()) != null;
+                    if (anySource) {
+                        Row src = sheet.createRow(r++);
+                        cell(src, 0, "Source", st.sourceLabel);
+                        for (int i = 0; i < params.length; i++) {
+                            RiceParam p = params[i];
+                            if (!shown.contains(p) || reading.values().get(p.key()) == null) cell(src, i + 1, "", st.sourceMixed);
+                            else if (chosen.containsKey(p.key())) cell(src, i + 1, String.join(", ", chosen.get(p.key())), st.sourceNotMixed);
+                            else cell(src, i + 1, "Mixed", st.sourceMixed);
+                        }
+                        cell(src, lastCol, "", st.sourceMixed);
+                    }
                 }
                 Row avg = sheet.createRow(r++);
                 cell(avg, 0, "AVERAGE", st.avgLabel);

@@ -39,6 +39,23 @@ public class User {
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword;
 
+    /** The one unit this account works in; null: the whole organization (admins, and accounts not assigned yet). */
+    @Column(name = "unit_id")
+    private Long unitId;
+    /** In that unit: every line (also ones added later), or only {@link #lineIds}. */
+    @Column(name = "all_lines", nullable = false)
+    private boolean allLines = true;
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "user_lines", joinColumns = @JoinColumn(name = "user_id"))
+    @Column(name = "line_id")
+    private java.util.Set<Long> lineIds = new java.util.HashSet<>();
+
+    public Long getUnitId() { return unitId; }
+    public void setUnitId(Long unitId) { this.unitId = unitId; }
+    public boolean isAllLines() { return allLines; }
+    public void setAllLines(boolean allLines) { this.allLines = allLines; }
+    public java.util.Set<Long> getLineIds() { return lineIds; }
+
     public boolean isMustChangePassword() { return mustChangePassword; }
     public void setMustChangePassword(boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; }
 

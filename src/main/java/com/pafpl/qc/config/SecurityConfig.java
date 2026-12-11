@@ -65,8 +65,9 @@ public class SecurityConfig {
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/dev/orgs").hasAnyRole("DEV_ADMIN", "SUPPORT")
                 .requestMatchers("/api/dev/**").hasRole("DEV_ADMIN")
-                .requestMatchers(HttpMethod.GET, "/api/admin/users").hasAnyRole("ADMIN", "DEV_ADMIN", "SUPPORT")
-                .requestMatchers(HttpMethod.POST, "/api/admin/users/*/reset-password").hasAnyRole("ADMIN", "DEV_ADMIN", "SUPPORT")
+                .requestMatchers("/api/catalog/**").hasAnyRole("DEV_ADMIN", "SUPPORT")
+                // Users of an organization: its admins, support and dev admins (each only for the roles below their own).
+                .requestMatchers("/api/admin/users", "/api/admin/users/**").hasAnyRole("ADMIN", "DEV_ADMIN", "SUPPORT")
                 .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "DEV_ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/samples", "/api/samples/**").authenticated()
                 .requestMatchers("/api/samples", "/api/samples/**").hasAnyRole("DEV_ADMIN", "SUPPORT", "ADMIN", "QC_SUPERVISOR", "SAMPLE_COLLECTOR")

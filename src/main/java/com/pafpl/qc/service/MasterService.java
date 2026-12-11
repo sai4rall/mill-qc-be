@@ -5,7 +5,9 @@ import com.pafpl.qc.domain.Enums.ReportType;
 import com.pafpl.qc.domain.RiceParam;
 import com.pafpl.qc.dto.MasterDtos.*;
 import com.pafpl.qc.dto.Snapshots.*;
+import com.pafpl.qc.domain.Enums.LookupKind;
 import com.pafpl.qc.entity.LookupItem;
+import com.pafpl.qc.entity.ParamSource;
 import com.pafpl.qc.entity.ProcessLine;
 import com.pafpl.qc.entity.QualityLimit;
 import com.pafpl.qc.entity.Unit;
@@ -31,13 +33,15 @@ public class MasterService {
     private final ProcessLineRepository lines;
     private final LookupItemRepository lookups;
     private final QualityLimitRepository limits;
+    private final ParamSourceRepository sources;
     private final RiceReportService riceReports;
     private final DryerReportService dryerReports;
     private final ReportSupport support;
     private final ActivityLog activity;
 
     public MasterService(UnitRepository units, ProcessLineRepository lines, LookupItemRepository lookups, QualityLimitRepository limits,
-                         RiceReportService riceReports, DryerReportService dryerReports, ReportSupport support, ActivityLog activity) {
+                         ParamSourceRepository sources, RiceReportService riceReports, DryerReportService dryerReports, ReportSupport support, ActivityLog activity) {
+        this.sources = sources;
         this.support = support;
         this.activity = activity;
         this.units = units;
@@ -51,17 +55,19 @@ public class MasterService {
     @Transactional(readOnly = true)
     public Bootstrap bootstrap() {
         Long orgId = support.orgId();
+        com.pafpl.qc.security.AccessScope scope = support.scope(); // a user limited to a unit / lines sees only those
         return new Bootstrap(
-                units.findByOrgIdOrderByNameAsc(orgId).stream().map(UnitDto::from).toList(),
-                support.linesById().values().stream().map(LineDto::from).toList(),
+                units.findByOrgIdOrderByNameAsc(orgId).stream().filter(u -> scope.unit(u.getId())).map(UnitDto::from).toList(),
+                support.linesById().values().stream().filter(scope::line).map(LineDto::from).toList(),
                 lookups.findByOrgIdOrderByKindAscNameAsc(orgId).stream().map(LookupDto::from).toList(),
                 limits.findByOrgId(orgId).stream().map(LimitDto::from).toList(),
-                Arrays.stream(RiceParam.values()).map(p -> new ParamDto(p.key(), p.label(), p.group(), true)).toList(),
-                Arrays.stream(DryerParam.values()).map(p -> new ParamDto(p.key(), p.label(), null, p.averaged())).toList(),
-                RICE_TIMES);
+                Arrays.stream(RiceParam.values()).map(p -> new ParamDto(p.key(), p.label(), p.group(), true, p.sourced())).toList(),
+                Arrays.stream(DryerParam.values()).map(p -> new ParamDto(p.key(), p.label(), null, p.averaged(), false)).toList(),
+                RICE_TIMES,
+                sources.findByOrgIdOrderByParameterAscSortOrderAscNameAsc(orgId).stream().map(SourceDto::from).toList());
     }
 
-    // ---- Units
+    // ---- Units (support / dev admin, from Varieties and sources → Units and lines)
 
     @Transactional
     public UnitDto saveUnit(Long id, UnitRequest request) {
@@ -107,8 +113,24 @@ public class MasterService {
 
     // ---- Pick-lists
 
+    /** Operators and QC supervisors, from the admin's Settings. Varieties are kept by support ({@link #saveVariety}). */
     @Transactional
     public LookupDto saveLookup(Long id, LookupRequest request) {
+        if (request.kind() == LookupKind.VARIETY) throw new IllegalArgumentException("Varieties are managed by support. Ask your support contact to add or switch one off.");
+        if (id != null && lookups.findById(id).filter(i -> i.getKind() == LookupKind.VARIETY).isPresent()) {
+            throw new IllegalArgumentException("Varieties are managed by support. Ask your support contact to add or switch one off.");
+        }
+        return writeLookup(id, request);
+    }
+
+    /** Adds a variety, renames it or switches it on/off for the current organization (support / dev admin). */
+    @Transactional
+    public LookupDto saveVariety(Long id, VarietyRequest request) {
+        if (id != null && lookups.findById(id).filter(i -> i.getKind() != LookupKind.VARIETY).isPresent()) throw new ResourceNotFoundException("Variety not found: " + id);
+        return writeLookup(id, new LookupRequest(LookupKind.VARIETY, request.name(), request.active()));
+    }
+
+    private LookupDto writeLookup(Long id, LookupRequest request) {
         String name = ReportSupport.clean(request.name()).toUpperCase();
         Long orgId = support.orgId();
         LookupItem item = id == null ? new LookupItem() : lookups.findById(id).filter(i -> i.getOrgId().equals(orgId))
@@ -123,6 +145,36 @@ public class MasterService {
         lookups.save(item);
         activity.record(id == null ? "CREATE" : "UPDATE", "LOOKUP", item.getId(), orgId, (id == null ? "Added " : "Changed ") + item.getKind().name().toLowerCase() + " " + item.getName(), before, LookupSnap.of(item));
         return LookupDto.from(item);
+    }
+
+    // ---- Sample sources of rice parameters
+
+    /** Adds, renames, reorders or switches on/off a sample source of a rice parameter (support / dev admin). */
+    @Transactional
+    public SourceDto saveSource(Long id, SourceRequest request) {
+        RiceParam param = RiceParam.byKey(request.parameter()).filter(RiceParam::sourced)
+                .orElseThrow(() -> new IllegalArgumentException("Sources can only be kept for the broken rice, silky, final and rejection readings"));
+        String name = ReportSupport.clean(request.name()).toUpperCase();
+        Long orgId = support.orgId();
+        ParamSource source = id == null ? new ParamSource() : sources.findById(id).filter(x -> x.getOrgId().equals(orgId))
+                .orElseThrow(() -> new ResourceNotFoundException("Source not found: " + id));
+        if (id != null && !source.getParameter().equals(param.key())) throw new IllegalArgumentException("A source cannot be moved to another reading. Add a new one instead.");
+        SourceSnap before = id == null ? null : SourceSnap.of(source);
+        if (!name.equalsIgnoreCase(source.getName()) && sources.existsByOrgIdAndParameterAndNameIgnoreCase(orgId, param.key(), name)) {
+            throw new ConflictException(name + " is already a source of " + param.label());
+        }
+        if (id != null && !name.equalsIgnoreCase(source.getName())) {
+            throw new IllegalArgumentException("A source cannot be renamed, because past readings name it. Switch it off and add a new one instead.");
+        }
+        source.setOrgId(orgId);
+        source.setParameter(param.key());
+        source.setName(name);
+        if (request.sortOrder() != null) source.setSortOrder(request.sortOrder());
+        if (request.active() != null) source.setActive(request.active());
+        sources.save(source);
+        String what = id == null ? "Added source " : before.active() != source.isActive() ? (source.isActive() ? "Switched on source " : "Switched off source ") : "Changed source ";
+        activity.record(id == null ? "CREATE" : "UPDATE", "SOURCE", source.getId(), orgId, what + source.getName() + " of " + param.label(), before, SourceSnap.of(source));
+        return SourceDto.from(source);
     }
 
     // ---- Limits

@@ -7,7 +7,8 @@ import java.security.SecureRandom;
 @Service
 public class PasswordGeneratorService {
 
-    private static final String CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@#$!";
+    // No look-alikes (0 O o, 1 l I i): the password is read off the screen and typed by hand.
+    private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#$!";
     private static final int LENGTH = 12;
     private final SecureRandom random = new SecureRandom();
 

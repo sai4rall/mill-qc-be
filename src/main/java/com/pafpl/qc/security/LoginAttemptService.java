@@ -18,7 +18,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>account from anywhere (default 20): stops a guessing attack spread over many addresses;</li>
  *   <li>client IP over all accounts (default 50): stops one address trying many accounts.</li>
  * </ul>
- * Once a limit is hit, further attempts get 429 until the lock expires. A successful sign-in clears that account+IP counter.
+ * Once a limit is hit, further attempts get 429 until the lock expires. A successful sign-in clears that account+IP counter;
+ * a new password ({@link #forgetAccount}) clears every counter of the account.
  * The client IP is the real connection address (proxies are trusted only from {@code server.tomcat.remoteip.internal-proxies}).
  * In-memory: fine for the single-instance deployment; move to Redis if the API is scaled out.
  */
@@ -49,8 +50,8 @@ public class LoginAttemptService {
     /** Throws 429 if this account (from this IP or everywhere) or this IP is currently locked. */
     public void checkAllowed(String username, String ip) {
         Instant now = clock.instant();
-        check(pairs.get(pair(username, ip)), now, "Too many failed sign-in attempts. Try again in %d minute(s).");
-        check(accounts.get(key(username)), now, "Too many failed sign-in attempts for this account. Try again in %d minute(s).");
+        check(pairs.get(pair(username, ip)), now, "Too many failed sign-in attempts. Try again in %d minute(s), or ask your admin to reset your password.");
+        check(accounts.get(key(username)), now, "Too many failed sign-in attempts for this account. Try again in %d minute(s), or ask your admin to reset your password.");
         check(ips.get(ip), now, "Too many failed sign-in attempts from this network. Try again in %d minute(s).");
     }
 
@@ -63,6 +64,18 @@ public class LoginAttemptService {
 
     public void recordSuccess(String username, String ip) {
         pairs.remove(pair(username, ip));
+    }
+
+    /**
+     * A new password was set for the account (reset by an administrator, a new account, or changed by its owner):
+     * wrong guesses at the old password no longer count against it, from any address. The per-IP counter stays,
+     * because it guards every account.
+     */
+    public void forgetAccount(String username) {
+        String k = key(username);
+        if (k == null) return;
+        accounts.remove(k);
+        pairs.keySet().removeIf(p -> p.startsWith(k + "|"));
     }
 
     void useClock(Clock c) { this.clock = c; }

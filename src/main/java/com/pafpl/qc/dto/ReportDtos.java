@@ -25,23 +25,44 @@ public final class ReportDtos {
     public record Audit(String createdBy, LocalDateTime createdAt, String updatedBy, LocalDateTime updatedAt,
                         String submittedBy, LocalDateTime submittedAt) {}
 
+    /** The state of one line in a report: each line is submitted and reopened on its own. */
+    public record LineStateDto(ReportStatus status, String submittedBy, LocalDateTime submittedAt, String updatedBy, LocalDateTime updatedAt) {}
+
+    /** Which lines to submit or reopen; no body or no ids: every line of the report you can see. */
+    public record LineChoice(@Size(max = 50, message = "Too many lines") List<@NotNull Long> lineIds) {}
+
     // ------------------------------------------------------------------ Rice analysis
 
+    /**
+     * {@code sources}: for each parameter whose sample was NOT mixed, the sources it was collected from.
+     * A parameter left out was mixed (all sources).
+     */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record RiceReadingDto(@NotNull(message = "Time is required") @Pattern(regexp = TIME, message = "Time must be HH:mm") String time,
-                                 Map<String, BigDecimal> values) {}
+                                 Map<String, BigDecimal> values,
+                                 @Size(max = 20, message = "Too many source choices") Map<String, @Size(max = 30, message = "Too many sources") List<@NotNull @Size(min = 1, max = 50, message = "Source name must be 1 to 50 characters") @Pattern(regexp = Rules.LABEL, message = "Source: " + Rules.LABEL_MSG) String>> sources) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record RiceLineDto(@NotNull(message = "Line is required") Long lineId, String lineCode,
                               @Size(max = 30, message = "Variety must be at most 30 characters") @Pattern(regexp = Rules.LABEL, message = "Variety: " + Rules.LABEL_MSG) String varietyLabel,
                               BigDecimal yielding,
                               @Valid List<RiceReadingDto> readings,
-                              Map<String, BigDecimal> averages) {}
+                              Map<String, BigDecimal> averages,
+                              /** The line's version as the screen loaded it (null: the line had nothing yet); a stale save is refused with 409. */
+                              Long version,
+                              /** Answers only. */
+                              LineStateDto state) {
+        public RiceLineDto(Long lineId, String lineCode, String varietyLabel, BigDecimal yielding, List<RiceReadingDto> readings, Map<String, BigDecimal> averages) {
+            this(lineId, lineCode, varietyLabel, yielding, readings, averages, null, null);
+        }
+    }
 
     public record RiceReportRequest(@NotNull(message = "Unit is required") Long unitId,
                                     @NotNull(message = "Date is required") @NotFutureDate(message = "Date cannot be in the future") LocalDate reportDate,
                                     @NotNull(message = "Shift is required") Shift shift,
+                                    /** Only the lines being saved; lines left out stay as they are. A line with nothing in it is cleared. */
                                     @Valid List<RiceLineDto> lines,
-                                    /** The version the screen loaded (null for a new report): a stale save is refused with 409. */
+                                    /** The report's version the screen loaded (null: no report yet); used to notice a report deleted meanwhile. */
                                     Long version) {}
 
     public record RiceReportDto(Long id, Long unitId, String unitName, LocalDate reportDate, Shift shift, ReportStatus status,
@@ -62,12 +83,19 @@ public final class ReportDtos {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DryerSectionDto(@NotNull(message = "Line is required") Long lineId, String lineCode, String processLabel,
-                                  String defectLabel, @Valid List<DryerRowDto> rows, Map<String, BigDecimal> averages) {}
+                                  String defectLabel, @Valid List<DryerRowDto> rows, Map<String, BigDecimal> averages,
+                                  /** As on a rice line: the version the screen loaded, and (answers only) the line's state. */
+                                  Long version, LineStateDto state) {
+        public DryerSectionDto(Long lineId, String lineCode, String processLabel, String defectLabel, List<DryerRowDto> rows, Map<String, BigDecimal> averages) {
+            this(lineId, lineCode, processLabel, defectLabel, rows, averages, null, null);
+        }
+    }
 
     public record DryerReportRequest(@NotNull(message = "Unit is required") Long unitId,
                                      @NotNull(message = "Date is required") @NotFutureDate(message = "Date cannot be in the future") LocalDate reportDate,
+                                     /** Only the lines being saved; lines left out stay as they are. A line with no rows is cleared. */
                                      @Valid List<DryerSectionDto> sections,
-                                     /** The version the screen loaded (null for a new report): a stale save is refused with 409. */
+                                     /** The report's version the screen loaded (null: no report yet); used to notice a report deleted meanwhile. */
                                      Long version) {}
 
     public record DryerReportDto(Long id, Long unitId, String unitName, LocalDate reportDate, ReportStatus status,

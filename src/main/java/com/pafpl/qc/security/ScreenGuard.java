@@ -60,6 +60,7 @@ public class ScreenGuard implements HandlerInterceptor, WebMvcConfigurer {
         if (path.startsWith("/api/samples/report")) return EnumSet.of(Screen.SAMPLE_REPORT);
         if (path.equals("/api/samples") && "POST".equals(method)) return EnumSet.of(Screen.SAMPLE_COLLECTION);
         if (path.startsWith("/api/samples")) return EnumSet.of(Screen.SAMPLES, Screen.SAMPLE_COLLECTION);
+        if (path.startsWith("/api/catalog/")) return EnumSet.of(Screen.CATALOG);
         if (path.startsWith("/api/admin/users")) return EnumSet.of(Screen.USERS);
         if (path.startsWith("/api/admin/")) return EnumSet.of(Screen.SETTINGS);
         return EnumSet.noneOf(Screen.class);

@@ -20,7 +20,8 @@ public enum Screen {
     // New screens go at the end: switches are stored by position (ScreenAccessService.ruleKey).
     SAMPLE_COLLECTION("Sample collection (record a truck)", EnumSet.of(Role.SUPPORT, Role.ADMIN, Role.QC_SUPERVISOR, Role.SAMPLE_COLLECTOR)),
     SAMPLES("Samples (collected list, submitted at lab)", EnumSet.of(Role.SUPPORT, Role.ADMIN, Role.QC_SUPERVISOR, Role.VIEWER, Role.SAMPLE_COLLECTOR)),
-    SAMPLE_REPORT("Sample turnaround report (collection to lab)", EnumSet.of(Role.SUPPORT, Role.ADMIN));
+    SAMPLE_REPORT("Sample turnaround report (collection to lab)", EnumSet.of(Role.SUPPORT, Role.ADMIN)),
+    CATALOG("Varieties and sample sources (per organization)", EnumSet.of(Role.SUPPORT));
 
     private final String label;
     private final Set<Role> roles;

@@ -2,6 +2,7 @@ package com.pafpl.qc.service;
 
 import com.pafpl.qc.domain.Enums.Role;
 import com.pafpl.qc.dto.Snapshots.UserSnap;
+import com.pafpl.qc.dto.UserDtos;
 import com.pafpl.qc.dto.UserDtos.*;
 import com.pafpl.qc.entity.User;
 import com.pafpl.qc.exception.ConflictException;
@@ -31,9 +32,18 @@ public class UserAdminService {
     private final ActivityLog activity;
     private final SessionService sessions;
     private final com.pafpl.qc.repository.OrganizationRepository orgs;
+    private final com.pafpl.qc.repository.UnitRepository units;
+    private final com.pafpl.qc.repository.ProcessLineRepository lines;
+
+    private final com.pafpl.qc.security.LoginAttemptService attempts;
 
     public UserAdminService(UserRepository users, PasswordEncoder passwordEncoder, PasswordGeneratorService passwords, OrgContext org, ActivityLog activity,
-                            SessionService sessions, com.pafpl.qc.repository.OrganizationRepository orgs) {
+                            SessionService sessions, com.pafpl.qc.repository.OrganizationRepository orgs,
+                            com.pafpl.qc.repository.UnitRepository units, com.pafpl.qc.repository.ProcessLineRepository lines,
+                            com.pafpl.qc.security.LoginAttemptService attempts) {
+        this.attempts = attempts;
+        this.units = units;
+        this.lines = lines;
         this.sessions = sessions;
         this.orgs = orgs;
         this.activity = activity;
@@ -48,7 +58,7 @@ public class UserAdminService {
         return users.findByOrgIdOrderByUsernameAsc(org.orgId()).stream().map(UserDto::from).toList();
     }
 
-    /** An admin adds a QC supervisor or viewer; only a dev admin may add another admin. */
+    /** Adds an account with a role below the creator's own (admin: QC supervisor, viewer, sample collector; support and dev admin: also admin). */
     @Transactional
     public UserWithPassword create(CreateUserRequest request, UserPrincipal who) {
         requireAssignable(request.role(), who);
@@ -70,7 +80,9 @@ public class UserAdminService {
         user.setPassword(passwordEncoder.encode(password));
         user.setMustChangePassword(true);
         user.setCreatedAt(LocalDateTime.now());
+        assign(user, orgId, request);
         users.save(user);
+        attempts.forgetAccount(user.getUsername()); // wrong guesses at a name used before (e.g. a deleted account) do not carry over
         activity.record("CREATE", "USER", user.getId(), orgId, "Added " + user.getUsername() + " (" + user.getRole() + ")", null, UserSnap.of(user));
         return new UserWithPassword(UserDto.from(user), password);
     }
@@ -90,6 +102,7 @@ public class UserAdminService {
         user.setFullName(request.fullName().trim());
         user.setRole(request.role());
         user.setActive(request.active());
+        assign(user, user.getOrgId(), request);
         if (!user.isActive()) sessions.endAll(user.getId(), SessionService.REVOKED);
         activity.record("UPDATE", "USER", id, user.getOrgId(), describe(before, user), before, UserSnap.of(user));
         return UserDto.from(user);
@@ -114,11 +127,15 @@ public class UserAdminService {
     @Transactional
     public UserWithPassword resetPassword(Long id, UserPrincipal who) {
         User user = find(id);
-        // An admin resets the passwords of QC supervisors and viewers; an admin's own goes through Change password,
-        // another admin's through a dev admin or support (who are there to help with exactly that).
-        if (who.getRole() == Role.ADMIN && user.getRole() == Role.ADMIN)
-            throw new AccessDeniedException(user.getId().equals(who.getId()) ? "Use Change password for your own account" : "Only a dev admin or support can reset another admin's password");
+        // Only for accounts below your own role; your own password goes through Change password.
+        if (user.getId().equals(who.getId())) throw new AccessDeniedException("Use Change password for your own account");
+        requireManageable(user, who, "reset the password of");
         return reset(user);
+    }
+
+    /** Clears the "too many failed sign-ins" counters of an account that has just been given a new password. */
+    public void forgetFailedSignIns(String username) {
+        attempts.forgetAccount(username);
     }
 
     /** Sets a new generated password on any account (also used by dev admins for platform staff). */
@@ -130,6 +147,7 @@ public class UserAdminService {
         user.setPasswordChangedAt(LocalDateTime.now());
         user.setMustChangePassword(true);
         sessions.endAll(user.getId(), SessionService.REVOKED);
+        attempts.forgetAccount(user.getUsername()); // a fresh password starts with a clean slate: no "too many attempts" lock
         activity.record("RESET_PASSWORD", "USER", user.getId(), user.getOrgId(), "Reset the password of " + user.getUsername(), before, UserSnap.of(user));
         return new UserWithPassword(UserDto.from(user), password);
     }
@@ -139,6 +157,10 @@ public class UserAdminService {
         if (!before.fullName().equals(after.getFullName())) s.append(" name ").append(after.getFullName()).append(';');
         if (before.role() != after.getRole()) s.append(" role ").append(before.role()).append(" → ").append(after.getRole()).append(';');
         if (before.active() != after.isActive()) s.append(after.isActive() ? " switched on;" : " switched off;");
+        boolean sameUnit = java.util.Objects.equals(before.unitId(), after.getUnitId());
+        boolean sameLines = (before.allLines() == null || before.allLines()) == after.isAllLines()
+                && new java.util.HashSet<>(before.lineIds() == null ? List.<Long>of() : before.lineIds()).equals(after.getLineIds());
+        if (!sameUnit || !sameLines) s.append(" assigned unit / lines changed;");
         return s.toString().endsWith(":") ? "Saved " + after.getUsername() + " (no change)" : s.substring(0, s.length() - 1);
     }
 
@@ -147,16 +169,58 @@ public class UserAdminService {
         if (orgId != null) orgs.lockById(orgId);
     }
 
-    /** Org admins manage QC supervisors and viewers only; admins are managed by a dev admin. */
-    static void requireManageable(User target, UserPrincipal who, String verb) {
-        if (target.getRole() == Role.ADMIN && who.getRole() != Role.DEV_ADMIN)
-            throw new AccessDeniedException("Only a dev admin can " + verb + " an admin");
+    /**
+     * Place in the hierarchy: dev admin, then support, then admin, then QC supervisor / viewer / sample collector.
+     * Everyone manages only the roles below their own.
+     */
+    static int rank(Role role) {
+        return switch (role) {
+            case DEV_ADMIN -> 4;
+            case SUPPORT -> 3;
+            case ADMIN -> 2;
+            default -> 1;
+        };
     }
 
-    /** The roles {@code who} may give: org admins QC supervisor or viewer; a dev admin also admin. */
+    /** {@code who} may change, switch off, reset or delete only accounts below their own role. */
+    static void requireManageable(User target, UserPrincipal who, String verb) {
+        if (rank(target.getRole()) >= rank(who.getRole()))
+            throw new AccessDeniedException(target.getRole() == Role.ADMIN ? "Only support or a dev admin can " + verb + " an admin"
+                    : "You can only " + verb + " accounts below your own role");
+    }
+
+    /** The roles {@code who} may give: organization roles below their own (admins: QC supervisor, viewer, sample collector). */
     static void requireAssignable(Role role, UserPrincipal who) {
         requireOrgRole(role);
-        if (role == Role.ADMIN && who.getRole() != Role.DEV_ADMIN) throw new AccessDeniedException("Only a dev admin can make someone an admin");
+        if (rank(role) >= rank(who.getRole()))
+            throw new AccessDeniedException(role == Role.ADMIN ? "Only support or a dev admin can make someone an admin" : "You cannot give a role equal to or above your own");
+    }
+
+    /**
+     * Sets where the account works. QC supervisors, viewers and sample collectors need one unit of the organization and
+     * either the whole unit or at least one of its lines; admins always work across the organization.
+     */
+    void assign(User user, Long orgId, UserDtos.Assignment a) {
+        user.getLineIds().clear();
+        if (!UserPrincipal.limitedRole(user.getRole())) {
+            user.setUnitId(null);
+            user.setAllLines(true);
+            return;
+        }
+        if (a.unitId() == null) throw new IllegalArgumentException("Choose the unit this person works in");
+        var unit = units.findById(a.unitId()).filter(u -> u.getOrgId().equals(orgId))
+                .orElseThrow(() -> new ResourceNotFoundException("Unit not found: " + a.unitId()));
+        user.setUnitId(unit.getId());
+        boolean all = a.allLines() == null || a.allLines();
+        user.setAllLines(all);
+        if (all) return;
+        List<Long> picked = a.lineIds() == null ? List.of() : a.lineIds();
+        if (picked.isEmpty()) throw new IllegalArgumentException("Choose at least one rice mill or dryer line, or the whole unit");
+        for (Long id : new java.util.LinkedHashSet<>(picked)) {
+            var line = lines.findById(id).filter(l -> l.getUnitId().equals(unit.getId()))
+                    .orElseThrow(() -> new IllegalArgumentException("Line " + id + " is not in unit " + unit.getName()));
+            user.getLineIds().add(line.getId());
+        }
     }
 
     /** Call with the organization locked ({@link #lockOrg}). */

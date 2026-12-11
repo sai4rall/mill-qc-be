@@ -123,23 +123,44 @@ class QualityReportsIntegrationTest {
         assertThat(saved.get("outOfLimitCount").asInt()).isEqualTo(1);
         assertThat(saved.get("audit").get("createdBy").asText()).isEqualTo("qc");
 
-        // Saving again needs the version the screen loaded: without it, or with an old one, it is refused (someone else's
-        // work would be overwritten); with it, the contents of the same report are replaced.
+        // Saving a rice mill again needs that line's version as the screen loaded it: without it, or with an old one, it
+        // is refused (someone else's work would be overwritten); with it, the line's contents are replaced.
+        long lineVersion = saved.get("lines").get(0).get("version").asLong();
+        assertThat(saved.get("lines").get(0).get("state").get("status").asText()).isEqualTo("DRAFT");
         Map<String, Object> next = riceBody(unit, day, rm1, "09:00", Map.of("finalBroken", 5.4, "mc", 13.9));
-        call(put("/api/rice-reports"), qc, next, 409);
-        next.put("version", saved.get("version").asLong() - 1);
-        call(put("/api/rice-reports"), qc, next, 409);
         next.put("version", saved.get("version").asLong());
+        call(put("/api/rice-reports"), qc, next, 409);
+        firstLine(next).put("version", lineVersion - 1);
+        call(put("/api/rice-reports"), qc, next, 409);
+        firstLine(next).put("version", lineVersion);
         JsonNode again = call(put("/api/rice-reports"), qc, next, 200);
-        assertThat(again.get("version").asLong()).isGreaterThan(saved.get("version").asLong());
+        assertThat(again.get("lines").get(0).get("version").asLong()).isGreaterThan(lineVersion);
         call(put("/api/rice-reports"), admin, next, 409); // the same screen saved again after qc's save: out of date
+
+        // Another rice mill of the same report is saved without touching RM-1, even from a screen that loaded the report earlier.
+        long rm2 = lineId(qc, "RM-2");
+        Map<String, Object> other = riceBody(unit, day, rm2, "09:00", Map.of("finalBroken", 4.0));
+        other.put("version", saved.get("version").asLong());
+        JsonNode both = call(put("/api/rice-reports"), admin, other, 200);
+        assertThat(both.get("lines")).hasSize(2);
+        assertThat(both.get("lines").get(0).get("averages").get("finalBroken").decimalValue()).isEqualByComparingTo("5.40");
+        // Clearing RM-2 again (a line sent with nothing in it).
+        Map<String, Object> clear = new HashMap<>(Map.of("unitId", unit, "reportDate", day, "shift", "DAY", "version", both.get("version").asLong(),
+                "lines", List.of(Map.of("lineId", rm2, "readings", List.of(), "version", both.get("lines").get(1).get("version").asLong()))));
+        again = call(put("/api/rice-reports"), admin, clear, 200);
+        assertThat(again.get("lines")).hasSize(1);
         assertThat(again.get("id").asLong()).isEqualTo(id);
         assertThat(again.get("outOfLimitCount").asInt()).isZero();
         assertThat(again.get("lines").get(0).get("averages").get("finalBroken").decimalValue()).isEqualByComparingTo("5.40");
 
         // Submit locks it; only an admin can reopen.
-        assertThat(call(post("/api/rice-reports/" + id + "/submit"), qc, null, 200).get("audit").get("submittedBy").asText()).isEqualTo("qc");
-        call(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, "09:00", Map.of("mc", 13)), 409);
+        JsonNode submitted = call(post("/api/rice-reports/" + id + "/submit"), qc, null, 200);
+        assertThat(submitted.get("audit").get("submittedBy").asText()).isEqualTo("qc");
+        assertThat(submitted.get("status").asText()).isEqualTo("SUBMITTED");
+        assertThat(submitted.get("lines").get(0).get("state").get("status").asText()).isEqualTo("SUBMITTED");
+        Map<String, Object> locked = riceBody(unit, day, rm1, "09:00", Map.of("mc", 13));
+        firstLine(locked).put("version", submitted.get("lines").get(0).get("version").asLong());
+        call(put("/api/rice-reports"), qc, locked, 409);
         call(post("/api/rice-reports/" + id + "/reopen"), qc, null, 403);
         call(delete("/api/rice-reports/" + id), qc, null, 403);
         assertThat(call(post("/api/rice-reports/" + id + "/reopen"), admin, null, 200).get("status").asText()).isEqualTo("DRAFT");
@@ -256,7 +277,7 @@ class QualityReportsIntegrationTest {
         call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", 8), 200);
 
         // A new account gets a generated password that works once handed over.
-        JsonNode created = call(post("/api/admin/users"), admin, Map.of("username", "lab.ravi", "fullName", "Ravi", "role", "QC_SUPERVISOR"), 201);
+        JsonNode created = call(post("/api/admin/users"), admin, Map.of("username", "lab.ravi", "fullName", "Ravi", "role", "QC_SUPERVISOR", "unitId", unit), 201);
         String password = created.get("generatedPassword").asText();
         assertThat(password).hasSize(12);
         String ravi = login("lab.ravi", password);
@@ -273,14 +294,18 @@ class QualityReportsIntegrationTest {
 
         // Deactivated users are signed out; the last admin cannot be removed.
         long raviId = created.get("user").get("id").asLong();
-        call(put("/api/admin/users/" + raviId), admin, Map.of("fullName", "Ravi", "role", "QC_SUPERVISOR", "active", false), 200);
+        call(put("/api/admin/users/" + raviId), admin, Map.of("fullName", "Ravi", "role", "QC_SUPERVISOR", "active", false, "unitId", unit), 200);
         call(get("/api/auth/me"), fresh, null, 401);
         long adminId = call(get("/api/auth/me"), admin, null, 200).get("id").asLong();
         call(put("/api/admin/users/" + adminId), admin, Map.of("fullName", "Administrator", "role", "VIEWER", "active", true), 409);
 
-        // Masters: a new line appears in the bootstrap; duplicates are refused.
-        call(post("/api/admin/lines"), admin, Map.of("unitId", unit, "code", "rm-5", "lineType", "RICE", "defaultVariety", "R/BPT", "sortOrder", 5), 201);
-        call(post("/api/admin/lines"), admin, Map.of("unitId", unit, "code", "RM-5", "lineType", "RICE"), 409);
+        // Masters: units and lines are kept by support / the dev admin, not the organization's admin. A new line appears
+        // in the bootstrap; duplicates are refused.
+        String dev = login("devadmin", "TestDevAdmin1");
+        call(post("/api/catalog/lines"), admin, Map.of("unitId", unit, "code", "RM-5", "lineType", "RICE"), 403);
+        call(post("/api/catalog/units"), admin, Map.of("name", "Unit 9"), 403);
+        callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "rm-5", "lineType", "RICE", "defaultVariety", "R/BPT", "sortOrder", 5), 201);
+        callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "RM-5", "lineType", "RICE"), 409);
         assertThat(lineId(admin, "RM-5")).isPositive();
         call(post("/api/admin/lookups"), admin, Map.of("kind", "OPERATOR", "name", "  new   operator "), 201);
         assertThat(call(get("/api/masters"), qc, null, 200).get("lookups").toString()).contains("NEW OPERATOR");
@@ -328,7 +353,9 @@ class QualityReportsIntegrationTest {
 
         // Admins add, delete and reset users of their own organization only.
         call(delete("/api/admin/users/" + gvAdminId), gv, null, 409); // not yourself
-        JsonNode clerk = call(post("/api/admin/users"), gv, Map.of("username", "gv.clerk", "fullName", "Clerk", "role", "VIEWER"), 201);
+        long gvUnit = masters.get("units").get(0).get("id").asLong();
+        call(post("/api/admin/users"), gv, Map.of("username", "gv.clerk", "fullName", "Clerk", "role", "VIEWER", "unitId", pafplUnit), 404); // another organization's unit
+        JsonNode clerk = call(post("/api/admin/users"), gv, Map.of("username", "gv.clerk", "fullName", "Clerk", "role", "VIEWER", "unitId", gvUnit), 201);
         long clerkId = clerk.get("user").get("id").asLong();
         call(delete("/api/admin/users/" + clerkId), admin, null, 404);      // another organization's user
         call(post("/api/admin/users/" + clerkId + "/reset-password"), admin, null, 404);
@@ -368,7 +395,8 @@ class QualityReportsIntegrationTest {
         call(get("/api/dev/activity"), support, null, 403);
         long org = 1;
         callOrg(put("/api/admin/limits"), support, org, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", 7), 403);
-        callOrg(post("/api/admin/users"), support, org, Map.of("username", "x.y", "fullName", "x", "role", "VIEWER"), 403);
+        callOrg(post("/api/admin/users"), support, org, Map.of("username", "x.y", "fullName", "Xy", "role", "VIEWER"), 400); // needs a unit
+        callOrg(post("/api/admin/users"), support, org, Map.of("username", "x.y", "fullName", "Xy", "role", "SUPPORT"), 400);
 
         // Support resets a password and records a report (two autosaves).
         long qcId = -1;
@@ -382,6 +410,7 @@ class QualityReportsIntegrationTest {
         JsonNode first = callOrg(put("/api/rice-reports"), support, org, riceBody(unit, day, rm1, "09:00", Map.of("mc", 13.1)), 200);
         Map<String, Object> second = riceBody(unit, day, rm1, "09:00", Map.of("mc", 13.2));
         second.put("version", first.get("version").asLong());
+        firstLine(second).put("version", first.get("lines").get(0).get("version").asLong());
         callOrg(put("/api/rice-reports"), support, org, second, 200);
 
         // The dev admin sees all of it: the sign-in, the first password change, the reset, and one merged save.
@@ -516,11 +545,12 @@ class QualityReportsIntegrationTest {
         // An organization's admin adds QC supervisors and viewers only: no support users (any organization), no admins.
         call(post("/api/admin/users"), admin, Map.of("username", "rm.support", "fullName", "Sneaky Support", "role", "SUPPORT"), 400);
         call(post("/api/admin/users"), admin, Map.of("username", "rm.boss", "fullName", "Another Admin", "role", "ADMIN"), 403);
-        JsonNode clerk = call(post("/api/admin/users"), admin, Map.of("username", "rm.clerk", "fullName", "Clerk", "role", "VIEWER"), 201);
+        long rmUnit = call(get("/api/masters"), admin, null, 200).get("units").get(0).get("id").asLong();
+        JsonNode clerk = call(post("/api/admin/users"), admin, Map.of("username", "rm.clerk", "fullName", "Clerk", "role", "VIEWER", "unitId", rmUnit), 201);
         long clerkId = clerk.get("user").get("id").asLong();
         call(put("/api/admin/users/" + clerkId), admin, Map.of("fullName", "Clerk", "role", "SUPPORT", "active", true), 400);
         call(put("/api/admin/users/" + clerkId), admin, Map.of("fullName", "Clerk", "role", "ADMIN", "active", true), 403);
-        call(put("/api/admin/users/" + clerkId), admin, Map.of("fullName", "Clerk", "role", "QC_SUPERVISOR", "active", true), 200);
+        call(put("/api/admin/users/" + clerkId), admin, Map.of("fullName", "Clerk", "role", "QC_SUPERVISOR", "active", true, "unitId", rmUnit), 200);
 
         // The dev admin adds a second admin; the first admin cannot change, switch off, reset or delete them.
         JsonNode two = callOrg(post("/api/admin/users"), dev, org, Map.of("username", "rm.two", "fullName", "Second Admin", "role", "ADMIN"), 201);
@@ -541,7 +571,7 @@ class QualityReportsIntegrationTest {
             String dev0 = dev;
             results.add(pool.submit(() -> {
                 together.await();
-                return statusOf(put("/api/admin/users/" + target).header("X-Org-Id", String.valueOf(org)), dev0, Map.of("fullName", "Demoted", "role", "VIEWER", "active", true));
+                return statusOf(put("/api/admin/users/" + target).header("X-Org-Id", String.valueOf(org)), dev0, Map.of("fullName", "Demoted", "role", "VIEWER", "active", true, "unitId", rmUnit));
             }));
         }
         List<Integer> codes = new ArrayList<>();
@@ -617,8 +647,9 @@ class QualityReportsIntegrationTest {
         String day = LocalDate.now().minusDays(21).toString();
         call(post("/api/admin/users"), admin, Map.of("username", "bad.name", "fullName", "R@vi <b>", "role", "VIEWER"), 400);
         call(post("/api/admin/users"), admin, Map.of("username", "bad.name", "fullName", "R", "role", "VIEWER"), 400);
-        call(post("/api/admin/units"), admin, Map.of("name", "Unit; drop"), 400);
-        call(post("/api/admin/lines"), admin, Map.of("unitId", unit, "code", "RM 9!", "lineType", "RICE"), 400);
+        String dev = login("devadmin", "TestDevAdmin1");
+        callOrg(post("/api/catalog/units"), dev, 1, Map.of("name", "Unit; drop"), 400);
+        callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "RM 9!", "lineType", "RICE"), 400);
         call(post("/api/admin/lookups"), admin, Map.of("kind", "OPERATOR", "name", "<script>"), 400);
         call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", -1), 400);
         call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", 5000), 400);
@@ -639,7 +670,7 @@ class QualityReportsIntegrationTest {
         long unit = unitId(admin);
 
         // An organization's admin adds a sample collector, who sees only the two sample screens.
-        JsonNode made = call(post("/api/admin/users"), admin, Map.of("username", "gate.ravi", "fullName", "Ravi Gate", "role", "SAMPLE_COLLECTOR"), 201);
+        JsonNode made = call(post("/api/admin/users"), admin, Map.of("username", "gate.ravi", "fullName", "Ravi Gate", "role", "SAMPLE_COLLECTOR", "unitId", unit), 201);
         String ravi = firstLogin("gate.ravi", made.get("generatedPassword").asText());
         assertThat(call(get("/api/auth/me"), ravi, null, 200).get("screens").toString()).contains("SAMPLE_COLLECTION", "SAMPLES").doesNotContain("DASHBOARD", "RICE_ENTRY");
         call(get("/api/dashboard"), ravi, null, 403);
@@ -780,10 +811,195 @@ class QualityReportsIntegrationTest {
         static void reset(int parties) { barrier = new java.util.concurrent.CyclicBarrier(parties); }
     }
 
+    @Test
+    @Order(18)
+    void supportKeepsVarietiesAndSampleSourcesAndReadingsRecordWhereTheSampleCameFrom() throws Exception {
+        String dev = login("devadmin", "TestDevAdmin1"), admin = login("admin", "TestAdmin1"), qc = login("qc", "TestQuality1");
+        long org = 1;
+        JsonNode created = call(post("/api/dev/staff"), dev, Map.of("username", "catalog.help", "fullName", "Catalog Help", "role", "SUPPORT"), 201);
+        String support = firstLogin("catalog.help", created.get("generatedPassword").asText());
+
+        // Varieties: support and dev admin only; the org admin can no longer add or change them.
+        call(post("/api/admin/lookups"), admin, Map.of("kind", "VARIETY", "name", "BPT"), 400);
+        call(post("/api/catalog/varieties"), admin, Map.of("name", "BPT"), 403);
+        call(post("/api/catalog/varieties"), qc, Map.of("name", "BPT"), 403);
+        JsonNode bpt = callOrg(post("/api/catalog/varieties"), support, org, Map.of("name", " bpt "), 201);
+        assertThat(bpt.get("name").asText()).isEqualTo("BPT");
+        assertThat(bpt.get("kind").asText()).isEqualTo("VARIETY");
+        callOrg(post("/api/catalog/varieties"), support, org, Map.of("name", "BPT"), 409);
+        long bptId = bpt.get("id").asLong();
+        call(put("/api/admin/lookups/" + bptId), admin, Map.of("kind", "OPERATOR", "name", "BPT", "active", false), 400);
+        assertThat(callOrg(put("/api/catalog/varieties/" + bptId), support, org, Map.of("name", "BPT", "active", false), 200).get("active").asBoolean()).isFalse();
+        callOrg(put("/api/catalog/varieties/" + bptId), dev, org, Map.of("name", "BPT", "active", true), 200);
+
+        // Sources: only for sections 3 and 4 readings; names are tidied; no duplicates.
+        callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "mc", "name", "A"), 400);
+        callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "nope", "name", "A"), 400);
+        call(post("/api/catalog/sources"), admin, Map.of("parameter", "vta1Broken", "name", "A"), 403);
+        long a = callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "vta1Broken", "name", "machine a", "sortOrder", 1), 201).get("id").asLong();
+        callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "vta1Broken", "name", "MACHINE B", "sortOrder", 2), 201);
+        long c = callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "vta1Broken", "name", "Machine C", "sortOrder", 3), 201).get("id").asLong();
+        callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "vta1Broken", "name", "machine a"), 409);
+        callOrg(put("/api/catalog/sources/" + a), support, org, Map.of("parameter", "vta1Broken", "name", "Machine Z"), 400); // no renames
+        JsonNode masters = call(get("/api/masters"), qc, null, 200);
+        assertThat(masters.get("sources").toString()).contains("MACHINE A", "MACHINE B", "MACHINE C");
+        assertThat(masters.get("riceParams").get(1).get("sourced").asBoolean()).isTrue();
+        assertThat(masters.get("riceParams").get(12).get("sourced").asBoolean()).isFalse(); // mc
+
+        long unit = unitId(qc), rm2 = lineId(qc, "RM-2");
+        String day = LocalDate.now().minusDays(2).toString();
+        Map<String, Object> body = riceBody(unit, day, rm2, "09:00", Map.of("vta1Broken", 5.1, "mc", 13));
+        List<Object> readings = (List<Object>) ((Map<String, Object>) ((List<Object>) body.get("lines")).get(0)).get("readings");
+
+        // Bad choices are refused: empty, unknown source, a parameter without sources.
+        readings.set(0, Map.of("time", "09:00", "values", Map.of("vta1Broken", 5.1), "sources", Map.of("vta1Broken", List.of())));
+        call(put("/api/rice-reports"), qc, body, 400);
+        readings.set(0, Map.of("time", "09:00", "values", Map.of("vta1Broken", 5.1), "sources", Map.of("vta1Broken", List.of("MACHINE X"))));
+        call(put("/api/rice-reports"), qc, body, 400);
+        readings.set(0, Map.of("time", "09:00", "values", Map.of("mc", 13), "sources", Map.of("mc", List.of("MACHINE A"))));
+        call(put("/api/rice-reports"), qc, body, 400);
+
+        // Not mixed: only A and C (in list order, names as in the list). All sources picked = mixed (not stored).
+        readings.set(0, Map.of("time", "09:00", "values", Map.of("vta1Broken", 5.1, "mc", 13), "sources", Map.of("vta1Broken", List.of("machine c", "MACHINE A"))));
+        readings.add(Map.of("time", "12:00", "values", Map.of("vta1Broken", 5.3), "sources", Map.of("vta1Broken", List.of("MACHINE A", "MACHINE B", "MACHINE C"))));
+        JsonNode saved = call(put("/api/rice-reports"), qc, body, 200);
+        JsonNode r = saved.get("lines").get(0).get("readings");
+        assertThat(r.get(0).get("sources").get("vta1Broken").toString()).isEqualTo("[\"MACHINE A\",\"MACHINE C\"]");
+        assertThat(r.get(1).has("sources")).isFalse();
+
+        // A source switched off: picking the ones still on is "mixed"; old readings naming it stay valid.
+        callOrg(put("/api/catalog/sources/" + c), support, org, Map.of("parameter", "vta1Broken", "name", "MACHINE C", "active", false), 200);
+        readings.set(1, Map.of("time", "12:00", "values", Map.of("vta1Broken", 5.3), "sources", Map.of("vta1Broken", List.of("MACHINE A", "MACHINE B"))));
+        body.put("version", saved.get("version").asLong());
+        firstLine(body).put("version", saved.get("lines").get(0).get("version").asLong());
+        saved = call(put("/api/rice-reports"), qc, body, 200);
+        r = saved.get("lines").get(0).get("readings");
+        assertThat(r.get(0).get("sources").get("vta1Broken")).hasSize(2);
+        assertThat(r.get(1).has("sources")).isFalse();
+
+        // The Excel sheet lists where the not-mixed sample came from.
+        byte[] xlsx = mvc.perform(get("/api/rice-reports/" + saved.get("id").asLong() + "/export.xlsx").header("Authorization", "Bearer " + qc))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        StringBuilder text = new StringBuilder();
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            for (org.apache.poi.ss.usermodel.Row row : wb.getSheetAt(0)) for (org.apache.poi.ss.usermodel.Cell cell : row) text.append(cell.toString()).append('|');
+        }
+        assertThat(text.toString()).contains("|Source||MACHINE A, MACHINE C|", "|Source||Mixed|").doesNotContain("SAMPLES NOT MIXED");
+
+        // Source changes are in the activity log and can be rolled back.
+        JsonNode log = call(get("/api/dev/activity?targetType=SOURCE"), dev, null, 200);
+        assertThat(log.toString()).contains("Switched off source MACHINE C");
+    }
+
     private int statusOf(MockHttpServletRequestBuilder req, String token, Object body) throws Exception {
         if (token != null) req.header("Authorization", "Bearer " + token);
         if (body != null) req.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
         return mvc.perform(req).andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    @Order(19)
+    void usersBelowYouAreAssignedToAUnitAndRiceMillsAndEachMillIsSubmittedOnItsOwn() throws Exception {
+        String dev = login("devadmin", "TestDevAdmin1"), admin = login("admin", "TestAdmin1");
+        long org = 1, unit = unitId(admin);
+        long rm1 = lineId(admin, "RM-1"), rm2 = lineId(admin, "RM-2"), pb1 = lineId(admin, "PB-1"), pb2 = lineId(admin, "PB-2");
+
+        // Support adds admins and anyone below; an admin only QC supervisors, viewers and sample collectors.
+        JsonNode staff = call(post("/api/dev/staff"), dev, Map.of("username", "unit.desk", "fullName", "Unit Desk", "role", "SUPPORT"), 201);
+        String support = firstLogin("unit.desk", staff.get("generatedPassword").asText());
+        JsonNode newAdmin = callOrg(post("/api/admin/users"), support, org, Map.of("username", "unit.admin", "fullName", "Unit Admin", "role", "ADMIN"), 201);
+        assertThat(newAdmin.get("user").get("unitId").isNull()).isTrue(); // admins work across the organization
+        callOrg(post("/api/admin/users"), support, org, Map.of("username", "unit.sup", "fullName", "Another Support", "role", "SUPPORT"), 400);
+        call(post("/api/admin/users"), admin, Map.of("username", "unit.boss", "fullName", "Boss", "role", "ADMIN"), 403);
+
+        // A QC supervisor limited to RM-1 and PB-1, another to RM-2; lines must be in the chosen unit.
+        call(post("/api/admin/users"), admin, Map.of("username", "mill.one", "fullName", "Mill One", "role", "QC_SUPERVISOR", "unitId", unit, "allLines", false), 400);
+        call(post("/api/admin/users"), admin, Map.of("username", "mill.one", "fullName", "Mill One", "role", "QC_SUPERVISOR"), 400);
+        JsonNode one = call(post("/api/admin/users"), admin, Map.of("username", "mill.one", "fullName", "Mill One", "role", "QC_SUPERVISOR",
+                "unitId", unit, "allLines", false, "lineIds", List.of(rm1, pb1)), 201);
+        assertThat(one.get("user").get("lineIds")).hasSize(2);
+        JsonNode two = callOrg(post("/api/admin/users"), support, org, Map.of("username", "mill.two", "fullName", "Mill Two", "role", "QC_SUPERVISOR",
+                "unitId", unit, "allLines", false, "lineIds", List.of(rm2)), 201);
+        String qc1 = firstLogin("mill.one", one.get("generatedPassword").asText());
+        String qc2 = firstLogin("mill.two", two.get("generatedPassword").asText());
+
+        // Each sees only the unit and lines given to them.
+        JsonNode m1 = call(get("/api/masters"), qc1, null, 200);
+        assertThat(m1.get("units")).hasSize(1);
+        List<String> codes = new ArrayList<>();
+        m1.get("lines").forEach(l -> codes.add(l.get("code").asText()));
+        assertThat(codes).containsExactlyInAnyOrder("RM-1", "PB-1");
+
+        // Both record the same report at the same time, each on their own rice mill: neither blocks the other.
+        String day = LocalDate.now().minusDays(40).toString();
+        call(put("/api/rice-reports"), qc1, riceBody(unit, day, rm2, "09:00", Map.of("mc", 13)), 404); // not theirs
+        JsonNode a = call(put("/api/rice-reports"), qc1, riceBody(unit, day, rm1, "09:00", Map.of("mc", 13.1)), 200);
+        Map<String, Object> bodyTwo = riceBody(unit, day, rm2, "09:00", Map.of("mc", 15.9)); // out of limit
+        bodyTwo.put("version", a.get("version").asLong());
+        JsonNode b = call(put("/api/rice-reports"), qc2, bodyTwo, 200);
+        assertThat(b.get("lines")).hasSize(1);                     // qc2 sees only RM-2
+        assertThat(b.get("lines").get(0).get("lineCode").asText()).isEqualTo("RM-2");
+        Map<String, Object> again = riceBody(unit, day, rm1, "12:00", Map.of("mc", 13.3));
+        again.put("version", a.get("version").asLong());           // an older report version is fine: RM-1 itself did not change
+        firstLine(again).put("version", a.get("lines").get(0).get("version").asLong());
+        call(put("/api/rice-reports"), qc1, again, 200);
+        long id = a.get("id").asLong();
+        JsonNode full = call(get("/api/rice-reports/" + id), admin, null, 200);
+        assertThat(full.get("lines")).hasSize(2);
+        assertThat(full.get("lines").get(0).get("readings").get(0).get("time").asText()).isEqualTo("12:00"); // RM-1 replaced by the second save
+        JsonNode mine = call(get("/api/rice-reports/" + id), qc1, null, 200);
+        assertThat(mine.get("lines")).hasSize(1);
+        assertThat(mine.get("outOfLimitCount").asInt()).isZero();  // RM-2's reading is not theirs to count
+        assertThat(full.get("outOfLimitCount").asInt()).isEqualTo(1);
+        JsonNode listed = call(get("/api/reports?type=RICE&from=" + day + "&to=" + day), qc1, null, 200);
+        assertThat(listed).hasSize(1);
+        assertThat(listed.get(0).get("lineCount").asInt()).isEqualTo(1);
+
+        // Each submits their own mill; the report is submitted once both are. Reopening one mill reopens only that one.
+        JsonNode s1 = call(post("/api/rice-reports/" + id + "/submit"), qc1, null, 200);
+        assertThat(s1.get("status").asText()).isEqualTo("SUBMITTED");   // all of qc1's lines
+        assertThat(call(get("/api/rice-reports/" + id), admin, null, 200).get("status").asText()).isEqualTo("DRAFT");
+        call(post("/api/rice-reports/" + id + "/submit"), qc1, null, 409);
+        call(post("/api/rice-reports/" + id + "/submit"), qc1, Map.of("lineIds", List.of(rm2)), 404);
+        call(post("/api/rice-reports/" + id + "/submit"), qc2, Map.of("lineIds", List.of(rm2)), 200);
+        assertThat(call(get("/api/rice-reports/" + id), admin, null, 200).get("status").asText()).isEqualTo("SUBMITTED");
+        JsonNode reopened = call(post("/api/rice-reports/" + id + "/reopen"), admin, Map.of("lineIds", List.of(rm2)), 200);
+        assertThat(reopened.get("status").asText()).isEqualTo("DRAFT");
+        assertThat(reopened.get("lines").get(0).get("state").get("status").asText()).isEqualTo("SUBMITTED"); // RM-1 stays locked
+        assertThat(reopened.get("lines").get(1).get("state").get("status").asText()).isEqualTo("DRAFT");
+
+        // Deleting by someone limited to some mills clears only theirs.
+        call(delete("/api/rice-reports/" + id), qc2, null, 204);
+        JsonNode left = call(get("/api/rice-reports/" + id), admin, null, 200);
+        assertThat(left.get("lines")).hasSize(1);
+        assertThat(left.get("status").asText()).isEqualTo("SUBMITTED");
+
+        // Paraboil works the same way per dryer line.
+        call(put("/api/dryer-reports"), qc1, Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb2, "rows", List.of(row("09:00", "7", Map.of("mc", 12)))))), 404);
+        JsonNode d = call(put("/api/dryer-reports"), qc1, Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb1, "rows", List.of(row("09:00", "7", Map.of("mc", 12)))))), 200);
+        JsonNode d2 = call(put("/api/dryer-reports"), admin, Map.of("unitId", unit, "reportDate", day, "version", d.get("version").asLong(),
+                "sections", List.of(Map.of("lineId", pb2, "rows", List.of(row("10:00", "8", Map.of("mc", 12.5)))))), 200);
+        assertThat(d2.get("sections")).hasSize(2);
+        assertThat(call(get("/api/dryer-reports/" + d.get("id").asLong()), qc1, null, 200).get("sections")).hasSize(1);
+        call(post("/api/dryer-reports/" + d.get("id").asLong() + "/submit"), qc1, null, 200);
+        assertThat(call(get("/api/dryer-reports/" + d.get("id").asLong()), admin, null, 200).get("status").asText()).isEqualTo("DRAFT");
+
+        // A new assignment applies at once; admins cannot change admins, support can.
+        long oneId = one.get("user").get("id").asLong();
+        call(put("/api/admin/users/" + oneId), admin, Map.of("fullName", "Mill One", "role", "QC_SUPERVISOR", "active", true, "unitId", unit, "allLines", false, "lineIds", List.of(rm2)), 200);
+        call(get("/api/rice-reports/" + id), qc1, null, 200);
+        assertThat(call(get("/api/masters"), qc1, null, 200).get("lines").get(0).get("code").asText()).isEqualTo("RM-2");
+        long newAdminId = newAdmin.get("user").get("id").asLong();
+        call(put("/api/admin/users/" + newAdminId), admin, Map.of("fullName", "Unit Admin", "role", "VIEWER", "active", true, "unitId", unit), 403);
+        callOrg(put("/api/admin/users/" + newAdminId), support, org, Map.of("fullName", "Unit Admin", "role", "VIEWER", "active", true, "unitId", unit), 200);
+        callOrg(delete("/api/admin/users/" + newAdminId), support, org, null, 204);
+
+        // Units and lines: support adds them; an organization's admin cannot.
+        JsonNode u2 = callOrg(post("/api/catalog/units"), support, org, Map.of("name", "Unit 2"), 201);
+        callOrg(post("/api/catalog/lines"), support, org, Map.of("unitId", u2.get("id").asLong(), "code", "RM-1", "lineType", "RICE"), 201);
+        call(put("/api/catalog/units/" + u2.get("id").asLong()), admin, Map.of("name", "Unit Two"), 403);
+        // A user of unit 1 does not see unit 2 at all.
+        call(get("/api/rice-reports?unitId=" + u2.get("id").asLong() + "&date=" + day + "&shift=DAY"), qc1, null, 404);
     }
 
     private static Map<String, Object> riceBody(long unit, String date, long lineId, String time, Map<String, Object> values) {
@@ -791,6 +1007,11 @@ class QualityReportsIntegrationTest {
         readings.add(Map.of("time", time, "values", values));
         Map<String, Object> line = new HashMap<>(Map.of("lineId", lineId, "readings", readings));
         return new HashMap<>(Map.of("unitId", unit, "reportDate", date, "shift", "DAY", "lines", List.of(line)));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> firstLine(Map<String, Object> body) {
+        return (Map<String, Object>) ((List<Object>) body.get("lines")).get(0);
     }
 
     private static Map<String, Object> row(String time, String batch, Map<String, Object> values) {
@@ -812,6 +1033,24 @@ class QualityReportsIntegrationTest {
     private static final Map<String, String> SESSIONS = new HashMap<>();
 
     /** Signs in, first signing out the account's earlier session from these tests (as a person would). */
+    @Test
+    @Order(20)
+    void aResetPasswordWorksAtOnceEvenAfterTooManyWrongTries() throws Exception {
+        String admin = login("admin", "TestAdmin1");
+        long unit = unitId(admin);
+        JsonNode created = call(post("/api/admin/users"), admin, Map.of("username", "locked.out", "fullName", "Locked Out", "role", "VIEWER", "unitId", unit, "allLines", true), 201);
+        assertThat(created.get("generatedPassword").asText()).doesNotContainPattern("[0Oo1lIi]"); // no look-alike characters
+
+        // Five wrong tries lock the account; even the right password is refused while locked.
+        for (int i = 0; i < 5; i++) call(post("/api/auth/login"), null, Map.of("username", "locked.out", "password", "Wrong-guess" + i), 401);
+        call(post("/api/auth/login"), null, Map.of("username", "locked.out", "password", created.get("generatedPassword").asText()), 429);
+
+        // The admin resets the password: the new one works straight away.
+        long id = created.get("user").get("id").asLong();
+        String fresh = call(post("/api/admin/users/" + id + "/reset-password"), admin, null, 200).get("generatedPassword").asText();
+        firstLogin("locked.out", fresh);
+    }
+
     private String login(String username, String password) throws Exception {
         String previous = SESSIONS.remove(username);
         if (previous != null) mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + previous));

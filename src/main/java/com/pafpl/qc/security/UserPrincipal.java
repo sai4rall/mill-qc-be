@@ -20,6 +20,7 @@ public class UserPrincipal implements UserDetails {
     private final LocalDateTime passwordChangedAt;
     private final Long orgId;
     private final boolean mustChangePassword;
+    private final AccessScope scope;
 
     public UserPrincipal(User user) {
         this(user, true);
@@ -35,7 +36,17 @@ public class UserPrincipal implements UserDetails {
         this.orgId = user.getOrgId();
         this.passwordChangedAt = user.getPasswordChangedAt();
         this.mustChangePassword = user.isMustChangePassword();
+        this.scope = user.getUnitId() == null || !limitedRole(user.getRole()) ? AccessScope.ALL
+                : new AccessScope(user.getUnitId(), user.isAllLines() ? null : java.util.Set.copyOf(user.getLineIds()));
     }
+
+    /** QC supervisors, viewers and sample collectors can be limited to a unit; admins and platform staff see everything. */
+    public static boolean limitedRole(Role role) {
+        return role == Role.QC_SUPERVISOR || role == Role.VIEWER || role == Role.SAMPLE_COLLECTOR;
+    }
+
+    /** The unit and lines this account may see (loaded fresh on every request, so a new assignment applies at once). */
+    public AccessScope getScope() { return scope; }
 
     public Long getId() { return id; }
     public Role getRole() { return role; }

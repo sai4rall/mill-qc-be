@@ -51,7 +51,7 @@ public class SampleService {
         if (unitId != null) support.unit(unitId);
         Map<Long, String> names = support.unitNames();
         return samples.findByOrgIdAndSampleDateOrderByCollectedAtDescIdDesc(support.orgId(), date == null ? AppTime.today() : date).stream()
-                .filter(s -> unitId == null || s.getUnitId().equals(unitId))
+                .filter(s -> (unitId == null || s.getUnitId().equals(unitId)) && names.containsKey(s.getUnitId()))
                 .map(s -> SampleDto.of(s, names.get(s.getUnitId())))
                 .toList();
     }
@@ -148,6 +148,7 @@ public class SampleService {
         if (page < 0) throw new IllegalArgumentException("Page cannot be negative");
         if (size < 1 || size > 100) throw new IllegalArgumentException("Page size must be 1 to 100");
         if (unitId != null) support.unit(unitId);
+        else if (!support.scope().all()) unitId = support.scope().unitId(); // limited to one unit: only its samples
         String like = null;
         if (truck != null && !truck.isBlank()) {
             if (!truck.matches("[A-Za-z0-9 -]{1,20}")) throw new IllegalArgumentException("Truck number: use only letters, digits, spaces or dashes");
@@ -248,7 +249,7 @@ public class SampleService {
 
     private TruckSample lock(Long id) {
         TruckSample s = samples.lockById(id).orElseThrow(() -> new ResourceNotFoundException("Sample not found: " + id));
-        if (!s.getOrgId().equals(support.orgId())) throw new ResourceNotFoundException("Sample not found: " + id);
+        if (!s.getOrgId().equals(support.orgId()) || !support.scope().unit(s.getUnitId())) throw new ResourceNotFoundException("Sample not found: " + id);
         return s;
     }
 

@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -56,18 +57,23 @@ public class ReportQueryService {
         checkRange(start, end);
         Map<Long, String> unitNames = support.unitNames();
         Set<Long> own = unitNames.keySet();
-        LimitBook dryerLimits = lineId == null ? null : support.limits(ReportType.DRYER);
+        LimitBook dryerLimits = support.limits(ReportType.DRYER);
+        Seen see = seen();
+        if (lineId != null && !see.line(lineId)) return List.of();
 
         Stream<ReportSummary> rice = type == ReportType.DRYER ? Stream.empty()
                 : riceReports.findByReportDateBetweenOrderByReportDateDescShiftAsc(start, end).stream()
                         .filter(r -> own.contains(r.getUnitId()))
                         .filter(r -> shift == null || shift == r.getShift())
-                        .map(r -> summary(r, unitNames));
+                        .filter(r -> !see.partial() || r.getLines().stream().anyMatch(l -> see.line(l.getLineId())))
+                        .map(r -> see.partial() ? partialSummary(r, unitNames, see) : summary(r, unitNames));
         Stream<ReportSummary> dryer = type == ReportType.RICE ? Stream.empty()
                 : dryerReports.findByReportDateBetweenOrderByReportDateDesc(start, end).stream()
                         .filter(r -> own.contains(r.getUnitId()))
                         .filter(r -> lineId == null || r.getReadings().stream().anyMatch(row -> lineId.equals(row.getLineId())))
-                        .map(r -> lineId == null ? summary(r, unitNames) : lineSummary(r, lineId, unitNames, dryerLimits));
+                        .filter(r -> !see.partial() || r.getReadings().stream().anyMatch(row -> see.line(row.getLineId())))
+                        .map(r -> lineId != null ? lineSummary(r, Set.of(lineId), unitNames, dryerLimits)
+                                : see.partial() ? lineSummary(r, see.dryerLines(r), unitNames, dryerLimits) : summary(r, unitNames));
 
         return Stream.concat(rice, dryer)
                 .filter(s -> unitId == null || unitId.equals(s.unitId()))
@@ -96,14 +102,60 @@ public class ReportQueryService {
                 r.getSubmittedBy(), r.getSubmittedAt());
     }
 
-    private static ReportSummary lineSummary(DryerReport r, Long lineId, Map<Long, String> unitNames, LimitBook limits) {
-        List<DryerReading> rows = r.getReadings().stream().filter(row -> lineId.equals(row.getLineId())).toList();
+    /** A paraboil report counted over some of its dryer lines only (a line filter, or a user limited to some lines). */
+    private static ReportSummary lineSummary(DryerReport r, Set<Long> lineIds, Map<Long, String> unitNames, LimitBook limits) {
+        List<DryerReading> rows = r.getReadings().stream().filter(row -> lineIds.contains(row.getLineId())).toList();
         int out = 0;
         for (DryerReading row : rows)
             for (DryerParam p : DryerParam.values())
                 if (limits.isOut(row.getLineId(), p.key(), p.read(row))) out++;
+        List<LineState> states = r.getLines().stream().filter(l -> lineIds.contains(l.getLineId())).map(DryerReportLine::getState).toList();
+        ReportStatus status = RiceReportService.statusOf(states);
+        int lines = (int) rows.stream().map(DryerReading::getLineId).distinct().count();
         return new ReportSummary(ReportType.DRYER, r.getId(), r.getUnitId(), unitNames.get(r.getUnitId()), r.getReportDate(), null,
-                r.getStatus(), 1, rows.size(), out, r.getUpdatedBy(), r.getUpdatedAt(), r.getSubmittedBy(), r.getSubmittedAt());
+                status, lines, rows.size(), out, r.getUpdatedBy(), r.getUpdatedAt(), lastSubmit(states, status), lastSubmitAt(states, status));
+    }
+
+    /** A rice report counted over the rice mills the user may see. */
+    private ReportSummary partialSummary(RiceReport r, Map<Long, String> unitNames, Seen see) {
+        List<RiceReportLine> shown = r.getLines().stream().filter(l -> see.line(l.getLineId())).toList();
+        LimitBook limits = support.limits(ReportType.RICE);
+        int readings = 0, out = 0;
+        for (RiceReportLine l : shown) {
+            readings += l.getReadings().size();
+            for (RiceReading x : l.getReadings()) for (RiceParam p : RiceParam.values()) if (limits.isOut(l.getLineId(), p.key(), p.read(x))) out++;
+        }
+        List<LineState> states = shown.stream().map(RiceReportLine::getState).toList();
+        ReportStatus status = RiceReportService.statusOf(states);
+        return new ReportSummary(ReportType.RICE, r.getId(), r.getUnitId(), unitNames.get(r.getUnitId()), r.getReportDate(), r.getShift(),
+                status, shown.size(), readings, out, r.getUpdatedBy(), r.getUpdatedAt(), lastSubmit(states, status), lastSubmitAt(states, status));
+    }
+
+    private static String lastSubmit(List<LineState> states, ReportStatus status) {
+        return last(states, status) == null ? null : last(states, status).getSubmittedBy();
+    }
+
+    private static LocalDateTime lastSubmitAt(List<LineState> states, ReportStatus status) {
+        return last(states, status) == null ? null : last(states, status).getSubmittedAt();
+    }
+
+    private static LineState last(List<LineState> states, ReportStatus status) {
+        if (status != ReportStatus.SUBMITTED) return null;
+        return states.stream().max(Comparator.comparing(LineState::getSubmittedAt, Comparator.nullsFirst(Comparator.naturalOrder()))).orElse(null);
+    }
+
+    /** Which lines the user may see: everything, or (partial) the assigned lines of their unit. */
+    record Seen(boolean partial, java.util.function.Predicate<Long> test) {
+        boolean line(Long lineId) { return !partial || test.test(lineId); }
+
+        Set<Long> dryerLines(DryerReport r) {
+            return r.getReadings().stream().map(DryerReading::getLineId).filter(this::line).collect(Collectors.toSet());
+        }
+    }
+
+    private Seen seen() {
+        Map<Long, ProcessLine> all = support.linesById();
+        return new Seen(!support.scope().wholeUnit(), id -> support.canSee(id, all));
     }
 
     // ------------------------------------------------------------------ Dashboard
@@ -123,18 +175,20 @@ public class ReportQueryService {
         Map<Long, ProcessLine> lines = support.linesById();
         LimitBook riceLimits = support.limits(ReportType.RICE), dryerLimits = support.limits(ReportType.DRYER);
 
+        Seen see = seen();
         List<RiceReport> rice = riceIn(unitId, start, end);
         List<DryerReport> dryer = dryerIn(unitId, start, end);
 
         List<TrendPoint> riceTrend = new ArrayList<>();
         for (RiceReport r : rice) for (RiceReportLine l : r.getLines()) {
+            if (!see.line(l.getLineId())) continue;
             Map<String, BigDecimal> v = new LinkedHashMap<>(RiceReportService.averages(l));
             if (l.getYielding() != null) v.put("yielding", l.getYielding());
             riceTrend.add(new TrendPoint(r.getReportDate(), code(lines, l.getLineId()), v));
         }
         List<TrendPoint> dryerTrend = new ArrayList<>();
         for (DryerReport r : dryer) {
-            Map<Long, List<DryerReading>> byLine = r.getReadings().stream().collect(Collectors.groupingBy(DryerReading::getLineId));
+            Map<Long, List<DryerReading>> byLine = r.getReadings().stream().filter(x -> see.line(x.getLineId())).collect(Collectors.groupingBy(DryerReading::getLineId));
             byLine.forEach((lineId, rows) -> dryerTrend.add(new TrendPoint(r.getReportDate(), code(lines, lineId), DryerReportService.averages(rows))));
         }
         Comparator<TrendPoint> byDateThenLine = Comparator.comparing(TrendPoint::date).thenComparing(TrendPoint::lineCode);
@@ -145,14 +199,14 @@ public class ReportQueryService {
         Map<String, int[]> flagCounts = new LinkedHashMap<>();
         Map<String, FlagCount> flagInfo = new HashMap<>();
         for (RiceReport r : rice) for (RiceReportLine l : r.getLines()) for (RiceReading x : l.getReadings()) for (RiceParam p : RiceParam.values()) {
-            if (riceLimits.isOut(l.getLineId(), p.key(), p.read(x))) {
+            if (see.line(l.getLineId()) && riceLimits.isOut(l.getLineId(), p.key(), p.read(x))) {
                 String label = p.group() == null ? p.label() : p.group() + " " + p.label().toLowerCase();
                 flagInfo.putIfAbsent("RICE|" + p.key(), new FlagCount(ReportType.RICE, p.key(), label, 0));
                 flagCounts.computeIfAbsent("RICE|" + p.key(), k -> new int[1])[0]++;
             }
         }
         for (DryerReport r : dryer) for (DryerReading x : r.getReadings()) for (DryerParam p : DryerParam.values()) {
-            if (dryerLimits.isOut(x.getLineId(), p.key(), p.read(x))) {
+            if (see.line(x.getLineId()) && dryerLimits.isOut(x.getLineId(), p.key(), p.read(x))) {
                 flagInfo.putIfAbsent("DRYER|" + p.key(), new FlagCount(ReportType.DRYER, p.key(), p.label(), 0));
                 flagCounts.computeIfAbsent("DRYER|" + p.key(), k -> new int[1])[0]++;
             }
@@ -166,16 +220,18 @@ public class ReportQueryService {
         List<RiceReport> riceToday = riceIn(unitId, today, today);
         List<DryerReport> dryerToday = dryerIn(unitId, today, today);
         List<LineStatus> status = lines.values().stream()
-                .filter(l -> l.isActive() && (unitId == null || unitId.equals(l.getUnitId())))
+                .filter(l -> l.isActive() && (unitId == null || unitId.equals(l.getUnitId())) && support.scope().line(l))
                 .map(l -> l.getLineType() == ReportType.RICE ? riceStatus(l, riceToday, riceLimits) : dryerStatus(l, dryerToday, dryerLimits))
                 .toList();
 
         Map<Long, String> unitNames = support.unitNames();
-        List<ReportSummary> recent = Stream.concat(rice.stream().map(r -> summary(r, unitNames)), dryer.stream().map(r -> summary(r, unitNames)))
+        List<ReportSummary> recent = see.partial()
+                ? list(null, unitId, start, end, null, false).stream().sorted(Comparator.comparing(ReportSummary::updatedAt, Comparator.nullsLast(Comparator.reverseOrder()))).limit(6).toList()
+                : Stream.concat(rice.stream().map(r -> summary(r, unitNames)), dryer.stream().map(r -> summary(r, unitNames)))
                 .sorted(Comparator.comparing(ReportSummary::updatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(6).toList();
 
-        return new Dashboard(start, end, today, kpis(rice, dryer), kpis(riceIn(unitId, prevStart, prevEnd), dryerIn(unitId, prevStart, prevEnd)),
+        return new Dashboard(start, end, today, kpis(rice, dryer, see), kpis(riceIn(unitId, prevStart, prevEnd), dryerIn(unitId, prevStart, prevEnd), see),
                 status, riceTrend, dryerTrend, flags, recent);
     }
 
@@ -217,16 +273,31 @@ public class ReportQueryService {
     }
 
     /** Headline figures: plain averages over every reading in the period (yield: over the lines that have one). */
-    private static Kpis kpis(List<RiceReport> rice, List<DryerReport> dryer) {
-        List<RiceReading> riceReadings = rice.stream().flatMap(r -> r.getLines().stream()).flatMap(l -> l.getReadings().stream()).toList();
-        List<DryerReading> dryerRows = dryer.stream().flatMap(r -> r.getReadings().stream()).toList();
-        int submitted = (int) Stream.concat(rice.stream().map(RiceReport::getStatus), dryer.stream().map(DryerReport::getStatus))
+    private Kpis kpis(List<RiceReport> rice, List<DryerReport> dryer, Seen see) {
+        if (see.partial()) { // only the user's lines count, and only reports that have some of them
+            rice = rice.stream().filter(r -> r.getLines().stream().anyMatch(l -> see.line(l.getLineId()))).toList();
+            dryer = dryer.stream().filter(r -> r.getReadings().stream().anyMatch(x -> see.line(x.getLineId()))).toList();
+        }
+        List<RiceReportLine> riceLines = rice.stream().flatMap(r -> r.getLines().stream()).filter(l -> see.line(l.getLineId())).toList();
+        List<RiceReading> riceReadings = riceLines.stream().flatMap(l -> l.getReadings().stream()).toList();
+        List<DryerReading> dryerRows = dryer.stream().flatMap(r -> r.getReadings().stream()).filter(x -> see.line(x.getLineId())).toList();
+        int submitted = (int) Stream.concat(
+                        rice.stream().map(r -> RiceReportService.statusOf(r.getLines().stream().filter(l -> see.line(l.getLineId())).map(RiceReportLine::getState).toList())),
+                        dryer.stream().map(r -> RiceReportService.statusOf(r.getLines().stream().filter(l -> see.line(l.getLineId())).map(DryerReportLine::getState).toList())))
                 .filter(s -> s == ReportStatus.SUBMITTED).count();
-        int out = rice.stream().mapToInt(RiceReport::getOutOfLimitCount).sum() + dryer.stream().mapToInt(DryerReport::getOutOfLimitCount).sum();
+        int out;
+        if (see.partial()) {
+            LimitBook rl = support.limits(ReportType.RICE), dl = support.limits(ReportType.DRYER);
+            out = 0;
+            for (RiceReportLine l : riceLines) for (RiceReading x : l.getReadings()) for (RiceParam p : RiceParam.values()) if (rl.isOut(l.getLineId(), p.key(), p.read(x))) out++;
+            for (DryerReading x : dryerRows) for (DryerParam p : DryerParam.values()) if (dl.isOut(x.getLineId(), p.key(), p.read(x))) out++;
+        } else {
+            out = rice.stream().mapToInt(RiceReport::getOutOfLimitCount).sum() + dryer.stream().mapToInt(DryerReport::getOutOfLimitCount).sum();
+        }
         return new Kpis(rice.size() + dryer.size(), submitted, riceReadings.size() + dryerRows.size(), out,
                 QualityMath.average(riceReadings.stream().map(RiceReading::getFinalBroken).toList()),
                 QualityMath.average(riceReadings.stream().map(RiceReading::getMc).toList()),
-                QualityMath.average(rice.stream().flatMap(r -> r.getLines().stream()).map(RiceReportLine::getYielding).toList()),
+                QualityMath.average(riceLines.stream().map(RiceReportLine::getYielding).toList()),
                 QualityMath.average(dryerRows.stream().map(DryerReading::getBroken).toList()),
                 QualityMath.average(dryerRows.stream().map(DryerReading::getMc).toList()),
                 dryerRows.size());

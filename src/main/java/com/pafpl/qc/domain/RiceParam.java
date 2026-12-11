@@ -44,6 +44,9 @@ public enum RiceParam {
     public BigDecimal read(RiceReading r) { return getter.apply(r); }
     public void write(RiceReading r, BigDecimal v) { setter.accept(r, v); }
 
+    /** Sections 3 and 4 of the entry screen (broken rice, silky, final, rejection): their sample sources are recorded. */
+    public boolean sourced() { return ordinal() <= REJECTION_PADDY.ordinal(); }
+
     public static Optional<RiceParam> byKey(String key) {
         return Arrays.stream(values()).filter(p -> p.key.equals(key)).findFirst();
     }

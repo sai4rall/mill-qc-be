@@ -101,6 +101,7 @@ public class AuthService {
         // One second back, so the token issued just below (second precision) is not treated as older than the change.
         user.setPasswordChangedAt(LocalDateTime.now().minusSeconds(1).withNano(0));
         users.saveAndFlush(user);
+        attempts.forgetAccount(user.getUsername());
         activity.record("CHANGE_PASSWORD", "USER", user.getId(), user.getOrgId(), user.getUsername() + " changed their password", before, com.pafpl.qc.dto.Snapshots.UserSnap.of(user));
         // Every session of the account ends (another device signed in with the old password included); this one continues with a new token.
         sessions.endAll(user.getId(), SessionService.PASSWORD);
