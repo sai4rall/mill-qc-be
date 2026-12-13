@@ -6,8 +6,9 @@ metadata:
   name: qc-config
   namespace: mill-qc
 data:
-  # The address people open in the browser (used for CORS; the app itself is served from the same address).
-  PUBLIC_URL: "http://localhost:30088"
+  # Every address people open in the browser, comma-separated, no spaces (used for CORS: a sign-in from any other
+  # address is refused with 403). Add the domain name here too once there is one.
+  PUBLIC_URL: "http://ec2-54-252-13-141.ap-southeast-2.compute.amazonaws.com:30088,http://54.252.13.141:30088"
   # A real installation has no demo reports. Use "classpath:db/migration,classpath:db/demo" and "true" for a demo.
   FLYWAY_LOCATIONS: "classpath:db/migration"
   SEED_DEMO_HISTORY: "false"
