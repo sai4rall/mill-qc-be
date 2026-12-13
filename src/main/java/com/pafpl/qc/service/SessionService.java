@@ -2,7 +2,6 @@ package com.pafpl.qc.service;
 
 import com.pafpl.qc.entity.User;
 import com.pafpl.qc.entity.UserSession;
-import com.pafpl.qc.exception.ConflictException;
 import com.pafpl.qc.exception.ResourceNotFoundException;
 import com.pafpl.qc.repository.UserRepository;
 import com.pafpl.qc.repository.UserSessionRepository;
@@ -15,8 +14,8 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
- * Server-side sessions. Each sign-in opens one session (the token's id, "jti"); an account can have only one session in
- * use at a time. A session ends when the user signs out, after {@code app.session.idle-minutes} without activity, when the
+ * Server-side sessions. Each sign-in opens one session (the token's id, "jti"); an account may have several sessions at
+ * once (one per browser or device). A session ends when the user signs out, after {@code app.session.idle-minutes} without activity, when the
  * password changes, or when an administrator switches the account off or resets its password. Every end is logged.
  */
 @Service
@@ -49,22 +48,15 @@ public class SessionService {
     }
 
     /**
-     * Opens the session of a sign-in that has already proved the password. Refused (409) while another session of the
-     * account is in use; a session left idle past the time-out is closed first. The account row is locked, so two
-     * sign-ins at the same moment cannot both succeed.
+     * Opens the session of a sign-in that has already proved the password. An account may have several sessions at once
+     * (other browsers or devices keep theirs); sessions of the account left idle past the time-out are closed first.
      */
     @Transactional
     public void open(Long userId, String jti, String ip) {
-        User user = users.lockById(userId).orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        User user = users.findById(userId).orElseThrow(() -> new ResourceNotFoundException("User not found"));
         LocalDateTime now = LocalDateTime.now();
         for (UserSession s : sessions.findByUserIdAndEndedAtIsNull(userId)) {
-            if (idle(s, now)) {
-                end(s, TIMEOUT, user, now);
-            } else {
-                long left = Math.max(1, idleMinutes - Duration.between(s.getLastSeenAt(), now).toMinutes());
-                throw new ConflictException("This account is already signed in on another device or browser. Sign out there first. "
-                        + "If that screen was closed without signing out, you can sign in here in about " + left + " minute(s).");
-            }
+            if (idle(s, now)) end(s, TIMEOUT, user, now);
         }
         UserSession s = new UserSession();
         s.setUserId(userId);

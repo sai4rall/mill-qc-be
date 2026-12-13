@@ -35,13 +35,9 @@ public class UserAdminService {
     private final com.pafpl.qc.repository.UnitRepository units;
     private final com.pafpl.qc.repository.ProcessLineRepository lines;
 
-    private final com.pafpl.qc.security.LoginAttemptService attempts;
-
     public UserAdminService(UserRepository users, PasswordEncoder passwordEncoder, PasswordGeneratorService passwords, OrgContext org, ActivityLog activity,
                             SessionService sessions, com.pafpl.qc.repository.OrganizationRepository orgs,
-                            com.pafpl.qc.repository.UnitRepository units, com.pafpl.qc.repository.ProcessLineRepository lines,
-                            com.pafpl.qc.security.LoginAttemptService attempts) {
-        this.attempts = attempts;
+                            com.pafpl.qc.repository.UnitRepository units, com.pafpl.qc.repository.ProcessLineRepository lines) {
         this.units = units;
         this.lines = lines;
         this.sessions = sessions;
@@ -82,7 +78,6 @@ public class UserAdminService {
         user.setCreatedAt(LocalDateTime.now());
         assign(user, orgId, request);
         users.save(user);
-        attempts.forgetAccount(user.getUsername()); // wrong guesses at a name used before (e.g. a deleted account) do not carry over
         activity.record("CREATE", "USER", user.getId(), orgId, "Added " + user.getUsername() + " (" + user.getRole() + ")", null, UserSnap.of(user));
         return new UserWithPassword(UserDto.from(user), password);
     }
@@ -133,11 +128,6 @@ public class UserAdminService {
         return reset(user);
     }
 
-    /** Clears the "too many failed sign-ins" counters of an account that has just been given a new password. */
-    public void forgetFailedSignIns(String username) {
-        attempts.forgetAccount(username);
-    }
-
     /** Sets a new generated password on any account (also used by dev admins for platform staff). */
     @Transactional
     public UserWithPassword reset(User user) {
@@ -147,7 +137,6 @@ public class UserAdminService {
         user.setPasswordChangedAt(LocalDateTime.now());
         user.setMustChangePassword(true);
         sessions.endAll(user.getId(), SessionService.REVOKED);
-        attempts.forgetAccount(user.getUsername()); // a fresh password starts with a clean slate: no "too many attempts" lock
         activity.record("RESET_PASSWORD", "USER", user.getId(), user.getOrgId(), "Reset the password of " + user.getUsername(), before, UserSnap.of(user));
         return new UserWithPassword(UserDto.from(user), password);
     }

@@ -71,7 +71,6 @@ public class PlatformUserService {
         user.setMustChangePassword(true);
         user.setCreatedAt(LocalDateTime.now());
         users.save(user);
-        userAdmin.forgetFailedSignIns(user.getUsername());
         activity.record("CREATE", "USER", user.getId(), null, "Added " + request.role().name().toLowerCase().replace('_', ' ') + " " + user.getUsername(), null, UserSnap.of(user));
         return new UserWithPassword(UserDto.from(user), password);
     }

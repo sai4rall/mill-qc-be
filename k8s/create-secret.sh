@@ -3,11 +3,14 @@
 # (where kubectl works), before the first Jenkins build:
 #
 #   ./k8s/create-secret.sh            create it (does nothing if it already exists)
-#   ./k8s/create-secret.sh --update   change the starter passwords; keeps the database password and JWT secret
+#   ./k8s/create-secret.sh --update   change the database connection and starter passwords; keeps the JWT secret
 #   ./k8s/create-secret.sh --show     list the keys (never the values)
 #
 # What goes in:
-#   DB_PASSWORD        generated. PostgreSQL takes it only when its volume is created the first time.
+#   DB_URL             the existing PostgreSQL the backend uses, e.g. jdbc:postgresql://10.0.1.25:5432/qc_db
+#                      (not deployed by the pipeline; the database must exist and accept connections from the pods).
+#   DB_USERNAME        its user (default qc).
+#   DB_PASSWORD        its password, typed in (hidden).
 #   JWT_SECRET         generated. Signs the sign-in tokens; changing it signs everyone out.
 #   SEED_*_PASSWORD    the first password of devadmin, admin, qc and viewer. Typed in (hidden), or left empty to
 #                      generate one, shown once at the end. Used only when the database is new (the accounts are
@@ -50,12 +53,27 @@ generate() {
 }
 
 if [ "$MODE" = "--update" ]; then
-  DB_PASSWORD="$(current DB_PASSWORD)"
   JWT_SECRET="$(current JWT_SECRET)"
+  OLD_DB_URL="$(current DB_URL || true)"; OLD_DB_USERNAME="$(current DB_USERNAME || true)"; OLD_DB_PASSWORD="$(current DB_PASSWORD || true)"
 else
-  DB_PASSWORD="$(generate 32)"
   JWT_SECRET="$(openssl rand -base64 48 | tr -d '\n')"
+  OLD_DB_URL=""; OLD_DB_USERNAME="qc"; OLD_DB_PASSWORD=""
 fi
+
+echo "Database (an existing PostgreSQL; press Enter to keep the value in brackets)."
+while true; do
+  read -r -p "  JDBC URL [${OLD_DB_URL:-e.g. jdbc:postgresql://10.0.1.25:5432/qc_db}]: " DB_URL
+  DB_URL="${DB_URL:-$OLD_DB_URL}"
+  case "$DB_URL" in jdbc:postgresql://*) break ;; *) echo "    Must start with jdbc:postgresql://" ;; esac
+done
+read -r -p "  User [${OLD_DB_USERNAME:-qc}]: " DB_USERNAME
+DB_USERNAME="${DB_USERNAME:-${OLD_DB_USERNAME:-qc}}"
+while true; do
+  read -r -s -p "  Password${OLD_DB_PASSWORD:+ (Enter = keep the current one)}: " DB_PASSWORD; echo
+  DB_PASSWORD="${DB_PASSWORD:-$OLD_DB_PASSWORD}"
+  [ -n "$DB_PASSWORD" ] && break
+  echo "    The database password is required."
+done
 
 GENERATED=()
 echo "Starter passwords (hidden while typing). Leave empty to generate one."
@@ -77,6 +95,8 @@ umask 077
 ENV_FILE="$(mktemp)"
 trap 'rm -f "$ENV_FILE"' EXIT
 {
+  printf 'DB_URL=%s\n' "$DB_URL"
+  printf 'DB_USERNAME=%s\n' "$DB_USERNAME"
   printf 'DB_PASSWORD=%s\n' "$DB_PASSWORD"
   printf 'JWT_SECRET=%s\n' "$JWT_SECRET"
   printf 'SEED_DEV_ADMIN_PASSWORD=%s\n' "$SEED_devadmin"
@@ -90,7 +110,7 @@ kubectl -n "$NAMESPACE" create secret generic "$NAME" --from-env-file="$ENV_FILE
   | kubectl apply -f - >/dev/null
 
 echo
-echo "Secret $NAME saved in namespace $NAMESPACE (keys: DB_PASSWORD JWT_SECRET SEED_DEV_ADMIN_PASSWORD SEED_ADMIN_PASSWORD SEED_QC_PASSWORD SEED_VIEWER_PASSWORD)."
+echo "Secret $NAME saved in namespace $NAMESPACE (keys: DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET SEED_DEV_ADMIN_PASSWORD SEED_ADMIN_PASSWORD SEED_QC_PASSWORD SEED_VIEWER_PASSWORD)."
 if [ "${#GENERATED[@]}" -gt 0 ]; then
   echo
   echo "Generated starter passwords — write them down now, they are not shown again:"

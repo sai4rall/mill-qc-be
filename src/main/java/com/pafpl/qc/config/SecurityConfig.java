@@ -63,6 +63,9 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/login").permitAll()
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                // Health (incl. liveness/readiness), version and Prometheus metrics, for probes and monitoring; no other
+                // actuator endpoint is exposed. Not public: nginx passes only /api to the backend.
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/dev/orgs").hasAnyRole("DEV_ADMIN", "SUPPORT")
                 .requestMatchers("/api/dev/**").hasRole("DEV_ADMIN")
                 .requestMatchers("/api/catalog/**").hasAnyRole("DEV_ADMIN", "SUPPORT")

@@ -92,9 +92,12 @@ pipeline {
                             echo "The Secret qc-secrets is missing in namespace $NAMESPACE. Create it first on the server: ./k8s/create-secret.sh (DEPLOY.md, step 4)."
                             exit 1
                         fi
+                        # The database is not deployed here: the backend uses an existing PostgreSQL (DB_URL in the Secret).
+                        if [ -z "$(kubectl -n "$NAMESPACE" get secret qc-secrets -o jsonpath='{.data.DB_URL}')" ]; then
+                            echo "The Secret qc-secrets has no DB_URL yet. Add the database address on the server: ./k8s/create-secret.sh --update (DEPLOY.md, step 4)."
+                            exit 1
+                        fi
                         kubectl apply -f k8s/config.yaml
-                        kubectl apply -f k8s/postgres.yaml
-                        kubectl -n "$NAMESPACE" rollout status statefulset/postgres --timeout=300s
 
                         sed "s#__IMAGE__#${IMAGE}#" k8s/backend.yaml | kubectl apply -f -
                         # Shown by "kubectl rollout history" (every build has its own image tag, so pods always restart).

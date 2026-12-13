@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -27,6 +28,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -35,6 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+// Tests turn metrics export off by default; on here so /actuator/prometheus can be checked.
+@AutoConfigureObservability
 @ActiveProfiles("test")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class QualityReportsIntegrationTest {
@@ -496,19 +500,21 @@ class QualityReportsIntegrationTest {
 
     @Test
     @Order(12)
-    void oneSessionPerAccountSignOutAndInactivityAreEnforcedAndLogged() throws Exception {
+    void anAccountMaySignInOnSeveralBrowsersAndSignOutAndInactivityAreEnforcedAndLogged() throws Exception {
         String dev = login("devadmin", "TestDevAdmin1");
         String first = login("viewer", "TestViewer1");
 
-        // A second sign-in to the same account is refused while the first is in use (only after the password is right).
+        // A second sign-in to the same account (another browser) works, and the first one keeps working.
         call(post("/api/auth/login"), null, Map.of("username", "viewer", "password", "wrong"), 401);
-        JsonNode refused = call(post("/api/auth/login"), null, Map.of("username", "viewer", "password", "TestViewer1"), 409);
-        assertThat(refused.get("error").asText()).contains("already signed in");
+        String other = call(post("/api/auth/login"), null, Map.of("username", "viewer", "password", "TestViewer1"), 200).get("token").asText();
         call(get("/api/auth/me"), first, null, 200);
+        call(get("/api/auth/me"), other, null, 200);
 
-        // Signing out ends the session on the server: the token stops working, and the account can sign in again.
+        // Signing out ends only that session on the server: its token stops working, the other browser stays signed in.
         mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + first)).andExpect(status().isNoContent());
         call(get("/api/auth/me"), first, null, 401);
+        call(get("/api/auth/me"), other, null, 200);
+        mvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + other)).andExpect(status().isNoContent());
         String second = call(post("/api/auth/login"), null, Map.of("username", "viewer", "password", "TestViewer1"), 200).get("token").asText();
         SESSIONS.put("viewer", second);
         assertThat(call(get("/api/auth/me"), second, null, 200).get("idleMinutes").asLong()).isEqualTo(5);
@@ -528,7 +534,7 @@ class QualityReportsIntegrationTest {
 
         List<String> actions = new ArrayList<>();
         call(get("/api/dev/activity?actor=viewer&targetType=SESSION&from=2020-01-01"), dev, null, 200).forEach(e -> actions.add(e.get("action").asText()));
-        assertThat(actions).contains("LOGIN", "LOGOUT", "AUTO_LOGOUT", "LOGIN_BLOCKED");
+        assertThat(actions).contains("LOGIN", "LOGOUT", "AUTO_LOGOUT").doesNotContain("LOGIN_BLOCKED");
         JsonNode logout = call(get("/api/dev/activity?actor=viewer&action=LOGOUT&from=2020-01-01"), dev, null, 200).get(0);
         call(post("/api/dev/activity/" + logout.get("id").asLong() + "/rollback"), dev, null, 409);
     }
@@ -1035,20 +1041,51 @@ class QualityReportsIntegrationTest {
     /** Signs in, first signing out the account's earlier session from these tests (as a person would). */
     @Test
     @Order(20)
-    void aResetPasswordWorksAtOnceEvenAfterTooManyWrongTries() throws Exception {
+    void wrongPasswordsNeverLockAnAccount() throws Exception {
         String admin = login("admin", "TestAdmin1");
         long unit = unitId(admin);
-        JsonNode created = call(post("/api/admin/users"), admin, Map.of("username", "locked.out", "fullName", "Locked Out", "role", "VIEWER", "unitId", unit, "allLines", true), 201);
+        JsonNode created = call(post("/api/admin/users"), admin, Map.of("username", "never.locked", "fullName", "Never Locked", "role", "VIEWER", "unitId", unit, "allLines", true), 201);
         assertThat(created.get("generatedPassword").asText()).doesNotContainPattern("[0Oo1lIi]"); // no look-alike characters
 
-        // Five wrong tries lock the account; even the right password is refused while locked.
-        for (int i = 0; i < 5; i++) call(post("/api/auth/login"), null, Map.of("username", "locked.out", "password", "Wrong-guess" + i), 401);
-        call(post("/api/auth/login"), null, Map.of("username", "locked.out", "password", created.get("generatedPassword").asText()), 429);
+        // Any number of wrong passwords: each is refused, and the right one still works straight after.
+        for (int i = 0; i < 10; i++) call(post("/api/auth/login"), null, Map.of("username", "never.locked", "password", "Wrong-guess" + i), 401);
+        firstLogin("never.locked", created.get("generatedPassword").asText());
 
-        // The admin resets the password: the new one works straight away.
+        // A reset password works at once too.
         long id = created.get("user").get("id").asLong();
         String fresh = call(post("/api/admin/users/" + id + "/reset-password"), admin, null, 200).get("generatedPassword").asText();
-        firstLogin("locked.out", fresh);
+        firstLogin("never.locked", fresh);
+    }
+
+    @Test
+    @Order(21)
+    void actuatorShowsHealthAndTheVersionFromThePomAndNothingElse() throws Exception {
+        // Open without signing in (probes, monitoring).
+        assertThat(call(get("/actuator/health"), null, null, 200).get("status").asText()).isEqualTo("UP");
+        assertThat(call(get("/actuator/health/liveness"), null, null, 200).get("status").asText()).isEqualTo("UP");
+        assertThat(call(get("/actuator/health/readiness"), null, null, 200).get("status").asText()).isEqualTo("UP");
+        assertThat(call(get("/actuator/health"), null, null, 200).has("components")).isFalse(); // no details
+
+        // The version comes from pom.xml, filled in at build time (twice: info.app and the build info).
+        JsonNode info = call(get("/actuator/info"), null, null, 200);
+        String version = info.get("app").get("version").asText();
+        assertThat(version).matches("\\d+\\.\\d+\\.\\d+.*");
+        assertThat(info.get("build").get("version").asText()).isEqualTo(version);
+        assertThat(info.get("build").get("artifact").asText()).isEqualTo("qc-backend");
+
+        // Prometheus metrics, open without signing in: incoming requests, JVM, process, database pool, Tomcat.
+        String metrics = mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("text/plain")).andReturn().getResponse().getContentAsString();
+        assertThat(metrics).contains(
+                "http_server_requests_seconds_count{", "http_server_requests_seconds_bucket{", "uri=\"/actuator/info\"",
+                "jvm_memory_used_bytes{", "jvm_gc_", "jvm_threads_live_threads{", "jvm_classes_loaded_classes{",
+                "process_cpu_usage{", "process_uptime_seconds{", "hikaricp_connections_active{",
+                "application=\"qc-backend\"");
+
+        // Nothing else of the actuator is exposed, signed in or not.
+        call(get("/actuator/env"), null, null, 401);
+        call(get("/actuator/env"), login("devadmin", "TestDevAdmin1"), null, 404);
+        call(get("/actuator"), null, null, 401);
     }
 
     private String login(String username, String password) throws Exception {
