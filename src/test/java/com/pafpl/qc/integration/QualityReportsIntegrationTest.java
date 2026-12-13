@@ -744,6 +744,26 @@ class QualityReportsIntegrationTest {
         JsonNode back = call(get("/api/samples"), qc, null, 200);
         for (JsonNode x : back) if (x.get("id").asLong() == firstId) assertThat(x.get("labSubmittedAt").isNull()).isTrue();
         call(delete("/api/samples/" + firstId), ravi, null, 204); // back before the lab: the collector may remove it
+
+        // Several samples handed in at the lab together, all at the same time.
+        long a = call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", "KA 01 AB 1111"), 201).get("id").asLong();
+        long b = call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", "KA 01 AB 2222"), 201).get("id").asLong();
+        long c = call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", "KA 01 AB 3333"), 201).get("id").asLong();
+        call(post("/api/samples/lab"), viewer, Map.of("ids", List.of(a, b)), 403);
+        call(post("/api/samples/lab"), ravi, Map.of("ids", List.of()), 400);
+        call(post("/api/samples/lab"), ravi, Map.of("ids", java.util.stream.LongStream.rangeClosed(1, 101).boxed().toList()), 400);
+        // An unknown sample fails the whole hand-in: nothing is marked.
+        call(post("/api/samples/lab"), ravi, Map.of("ids", List.of(a, 99_999_999L)), 404);
+        for (JsonNode x : call(get("/api/samples"), qc, null, 200)) if (x.get("id").asLong() == a) assertThat(x.get("labSubmittedAt").isNull()).isTrue();
+        JsonNode together2 = call(post("/api/samples/lab"), ravi, Map.of("ids", List.of(b, a, a)), 200);
+        assertThat(together2.get("submitted")).hasSize(2);
+        assertThat(together2.get("alreadyAtLab")).isEmpty();
+        assertThat(together2.get("submitted").get(0).get("labSubmittedAt").asText()).isEqualTo(together2.get("submitted").get(1).get("labSubmittedAt").asText());
+        // One already at the lab is left as it was and listed separately; the rest are marked.
+        JsonNode mixed = call(post("/api/samples/lab"), qc, Map.of("ids", List.of(a, c)), 200);
+        assertThat(mixed.get("submitted")).hasSize(1);
+        assertThat(mixed.get("submitted").get(0).get("id").asLong()).isEqualTo(c);
+        assertThat(mixed.get("alreadyAtLab").get(0).get("labSubmittedBy").asText()).isEqualTo("gate.ravi");
     }
 
     @Test

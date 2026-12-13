@@ -54,6 +54,13 @@ public class SampleController {
         return service.collect(request, who);
     }
 
+    @PostMapping("/lab")
+    @Operation(summary = "Mark several samples as submitted at the lab together",
+            description = "Samples already at the lab are left as they were and listed in alreadyAtLab; an unknown sample fails the whole request (404).")
+    public LabSubmitResult submitManyAtLab(@Valid @RequestBody LabSubmitRequest request, @AuthenticationPrincipal UserPrincipal who) {
+        return service.submitAtLab(request.ids(), who);
+    }
+
     @PostMapping("/{id}/lab")
     @Operation(summary = "Mark the sample as submitted at the lab")
     public SampleDto submitAtLab(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal who) {

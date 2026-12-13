@@ -105,13 +105,36 @@ public class SampleService {
         if (s.getLabSubmittedAt() != null)
             throw new ConflictException("This sample was already marked as submitted at the lab by " + s.getLabSubmittedByName()
                     + " at " + time(s.getLabSubmittedAt()) + ".");
+        return markAtLab(s, who, fullName(who), LocalDateTime.now().withNano(0));
+    }
+
+    /**
+     * Marks several samples as handed in at the lab together, all with the same time. Samples someone else marked
+     * meanwhile are left as they were and returned separately; an unknown sample (or one of another organization or
+     * unit) fails the whole hand-in with 404, so nothing is half done. Rows are locked in id order (no deadlocks).
+     */
+    @Transactional
+    public LabSubmitResult submitAtLab(List<Long> ids, UserPrincipal who) {
+        String name = fullName(who);
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        List<SampleDto> submitted = new java.util.ArrayList<>();
+        List<SampleDto> already = new java.util.ArrayList<>();
+        for (Long id : ids.stream().distinct().sorted().toList()) {
+            TruckSample s = lock(id);
+            if (s.getLabSubmittedAt() != null) already.add(dto(s));
+            else submitted.add(markAtLab(s, who, name, now));
+        }
+        return new LabSubmitResult(submitted, already);
+    }
+
+    private SampleDto markAtLab(TruckSample s, UserPrincipal who, String name, LocalDateTime at) {
         SampleDto before = dto(s);
         s.setLabSubmittedBy(who.getUsername());
-        s.setLabSubmittedByName(fullName(who));
-        s.setLabSubmittedAt(LocalDateTime.now().withNano(0));
+        s.setLabSubmittedByName(name);
+        s.setLabSubmittedAt(at);
         samples.saveAndFlush(s);
         SampleDto after = dto(s);
-        activity.record("LAB_SUBMIT", "SAMPLE", id, s.getOrgId(), "Submitted the sample of truck " + s.getTruckNumber() + " at the lab", before, after);
+        activity.record("LAB_SUBMIT", "SAMPLE", s.getId(), s.getOrgId(), "Submitted the sample of truck " + s.getTruckNumber() + " at the lab", before, after);
         return after;
     }
 

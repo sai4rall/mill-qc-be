@@ -25,6 +25,15 @@ public final class SampleDtos {
             @Pattern(regexp = Rules.TRUCK, message = Rules.TRUCK_MSG) String truckNumber,
             Boolean confirmRepeat) {}
 
+    /** Several samples handed in at the lab together (at most 100 at a time). */
+    public record LabSubmitRequest(
+            @NotNull(message = "Choose the samples")
+            @Size(min = 1, max = 100, message = "Choose between 1 and 100 samples")
+            List<@NotNull(message = "Sample id is required") Long> ids) {}
+
+    /** What a lab hand-in did: the samples marked now, and those someone had already marked (left as they were). */
+    public record LabSubmitResult(List<SampleDto> submitted, List<SampleDto> alreadyAtLab) {}
+
     /** A sample as shown in the list; also the activity-log snapshot. */
     public record SampleDto(Long id, Long orgId, Long unitId, String unitName, LocalDate sampleDate, String truckNumber, String truckKey,
                             int repeatNo, String collectedBy, String collectedByName, LocalDateTime collectedAt,
