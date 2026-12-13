@@ -130,6 +130,8 @@ and commit it.
 2. Run **mill-qc-web**. The two jobs do not depend on each other: the web app can also be deployed first or alone.
    Its pages then load, and anything that needs the server (signing in) fails until the backend is running.
 3. In the EC2 **security group**, allow inbound TCP **30088** (only from the addresses that should reach the app).
+   The backend is also a NodePort, **30002** (API and `/actuator/health`, `/info`, `/prometheus`, e.g. for an
+   outside Prometheus): open it only to the addresses that need it, or not at all.
 4. Open `http://<server>:30088` and sign in as `devadmin` with the password from step 4.
 
 ```bash

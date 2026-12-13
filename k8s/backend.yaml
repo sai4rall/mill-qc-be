@@ -6,11 +6,15 @@ metadata:
   name: backend
   namespace: mill-qc
 spec:
+  # Also reachable from outside the cluster on <server>:30002 (API, health, info, prometheus) — open that port in the
+  # EC2 security group only to the addresses that need it. Inside the cluster it stays http://backend:3002.
+  type: NodePort
   selector:
     app: backend
   ports:
     - port: 3002
       targetPort: 3002
+      nodePort: 30002
 ---
 apiVersion: apps/v1
 kind: Deployment
