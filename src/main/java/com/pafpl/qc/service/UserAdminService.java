@@ -222,7 +222,7 @@ public class UserAdminService {
     /** An organization's accounts are admins, QC supervisors, viewers or sample collectors; support and dev admins are platform staff (dev admin's All users page). */
     static void requireOrgRole(Role role) {
         if (role != Role.ADMIN && role != Role.QC_SUPERVISOR && role != Role.VIEWER && role != Role.SAMPLE_COLLECTOR)
-            throw new IllegalArgumentException("Choose Admin, QC supervisor, Viewer or Sample collector");
+            throw new IllegalArgumentException("Choose Admin, QC supervisor, QC manager or Sample collector");
     }
 
     /** A user of the current organization; anyone else is reported as not found. */

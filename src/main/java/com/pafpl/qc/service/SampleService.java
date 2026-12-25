@@ -18,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -67,6 +66,7 @@ public class SampleService {
         if (!unit.isActive()) throw new IllegalArgumentException("Unit " + unit.getName() + " is switched off");
         String display = display(request.truckNumber());
         String key = key(display);
+        if (!com.pafpl.qc.dto.Rules.TRUCK_PLATE.matcher(key).matches()) throw new IllegalArgumentException(com.pafpl.qc.dto.Rules.TRUCK_PLATE_MSG);
         if (key.length() < 4 || key.length() > 12 || !key.matches(".*\\d.*"))
             throw new IllegalArgumentException("Enter the full truck number, e.g. AP 39 TA 1234");
         Long orgId = support.orgId();
@@ -262,8 +262,7 @@ public class SampleService {
     }
 
     private static String time(LocalDateTime at) {
-        LocalTime t = at.toLocalTime().withSecond(0).withNano(0);
-        return t.toString();
+        return AppTime.time12(at.toLocalTime());
     }
 
     private String fullName(UserPrincipal who) {

@@ -18,8 +18,8 @@ public final class OrgDtos {
     public record CreateOrgRequest(
             @NotBlank(message = "Name is required") @Size(min = 2, max = 100, message = "Name must be 2 to 100 characters") @Pattern(regexp = Rules.LABEL, message = "Name: " + Rules.LABEL_MSG) String name,
             @NotBlank(message = "Admin username is required")
-            @Pattern(regexp = "^[a-z0-9._-]{3,50}$", message = "Username: 3 to 50 lower-case letters, digits, dot, dash or underscore") String adminUsername,
-            @NotBlank(message = "Admin name is required") @Size(min = 2, max = 100, message = "Full name must be 2 to 100 characters") @Pattern(regexp = Rules.PERSON, message = "Full name: " + Rules.PERSON_MSG) String adminFullName,
+            @Pattern(regexp = "^[a-z0-9._-]{3,20}$", message = "Username: 3 to 20 lower-case letters, digits, dot, dash or underscore") String adminUsername,
+            @NotBlank(message = "Admin name is required") @Size(min = 2, max = 50, message = "Full name must be 2 to 50 characters") @Pattern(regexp = Rules.PERSON, message = "Full name: " + Rules.PERSON_MSG) String adminFullName,
             @Size(max = 50, message = "Unit name must be at most 50 characters") @Pattern(regexp = Rules.LABEL, message = "Unit name: " + Rules.LABEL_MSG) String firstUnit) {}
 
     public record UpdateOrgRequest(

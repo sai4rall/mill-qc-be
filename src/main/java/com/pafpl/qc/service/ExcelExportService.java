@@ -182,6 +182,15 @@ public class ExcelExportService {
                 for (int i = 0; i < params.length; i++) number(avg, i + 1, line.averages().get(params[i].key()), st.avg, st.avgLabel);
                 number(avg, lastCol, line.yielding(), st.avg, st.avgLabel);
             }
+            // Under the last mill: the average over every reading of every rice mill (when there is more than one).
+            if (report.lines().size() > 1) {
+                r++;
+                Row all = sheet.createRow(r++);
+                cell(all, 0, "ALL MILLS AVERAGE", st.avgLabel);
+                Map<String, BigDecimal> mill = report.millAverages() == null ? Map.of() : report.millAverages();
+                for (int i = 0; i < params.length; i++) number(all, i + 1, mill.get(params[i].key()), st.avg, st.avgLabel);
+                number(all, lastCol, report.millYielding(), st.avg, st.avgLabel);
+            }
 
             sheet.setColumnWidth(0, 16 * 256);
             for (int c = 1; c <= lastCol; c++) sheet.setColumnWidth(c, 11 * 256);
@@ -239,6 +248,25 @@ public class ExcelExportService {
                     if (c == 0) cell(avg, c, "AVG", st.avgLabel);
                     else if (p == null || !p.averaged()) cell(avg, c, "", st.avgLabel);
                     else number(avg, c, section.averages().get(p.key()), st.avg, st.avgLabel);
+                }
+            }
+            // Under the last line: the average over every batch of every dryer line (when there is more than one).
+            if (report.sections().size() > 1) {
+                r++;
+                merged(sheet, r++, 0, lastCol, "ALL DRYER LINES", st.section);
+                Row head = sheet.createRow(r++);
+                java.util.Set<String> defects = new java.util.HashSet<>();
+                for (DryerSectionDto s : report.sections()) defects.add(nvl(s.defectLabel()).toUpperCase());
+                for (int c = 0; c < heads.length; c++) {
+                    cell(head, c, c == 10 && defects.size() == 1 && !defects.contains("") ? defects.iterator().next() : heads[c], st.head);
+                }
+                Map<String, BigDecimal> all = report.lineAverages() == null ? Map.of() : report.lineAverages();
+                Row avg = sheet.createRow(r++);
+                for (int c = 0; c < heads.length; c++) {
+                    DryerParam p = numeric.get(c);
+                    if (c == 0) cell(avg, c, "AVG", st.avgLabel);
+                    else if (p == null || !p.averaged()) cell(avg, c, "", st.avgLabel);
+                    else number(avg, c, all.get(p.key()), st.avg, st.avgLabel);
                 }
             }
 

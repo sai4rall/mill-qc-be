@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -74,6 +75,19 @@ class QualityReportsIntegrationTest {
         assertThat(rm4.get("averages").get("silky1Broken").decimalValue()).isEqualByComparingTo("13.00");
         // One reading is over the starter limits: RM-3 final broken 8.10 (limit 8).
         assertThat(report.get("outOfLimitCount").asInt()).isEqualTo(1);
+        // Under the last mill: each column averaged over every reading of every mill (blanks ignored), and the yieldings.
+        for (String key : List.of("brownRiceBroken", "finalBroken", "mc")) {
+            BigDecimal sum = BigDecimal.ZERO; int n = 0;
+            for (JsonNode line : report.get("lines")) for (JsonNode x : line.get("readings")) {
+                JsonNode v = x.get("values").get(key);
+                if (v != null && !v.isNull()) { sum = sum.add(v.decimalValue()); n++; }
+            }
+            assertThat(report.get("millAverages").get(key).decimalValue()).as(key)
+                    .isEqualByComparingTo(sum.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_UP));
+        }
+        BigDecimal yields = BigDecimal.ZERO; int withYield = 0;
+        for (JsonNode line : report.get("lines")) if (!line.get("yielding").isNull()) { yields = yields.add(line.get("yielding").decimalValue()); withYield++; }
+        assertThat(report.get("millYielding").decimalValue()).isEqualByComparingTo(yields.divide(BigDecimal.valueOf(withYield), 2, java.math.RoundingMode.HALF_UP));
     }
 
     @Test
@@ -96,6 +110,18 @@ class QualityReportsIntegrationTest {
         assertThat(ip4.get("averages").has("overBoiled")).isFalse();                                // column left blank
         // Highlighted like the sheet: PB-1 broken 9.0, 10.5, 8.0, 9.5 and ADM 8.5, 7.5; PB-2 broken 7.0 and DD 10.5.
         assertThat(report.get("outOfLimitCount").asInt()).isEqualTo(8);
+
+        // Under the last line: every batch of every dryer line, each counting once.
+        for (String key : new String[]{"mc", "broken", "dd", "cracks"}) {
+            BigDecimal sum = BigDecimal.ZERO; int n = 0;
+            for (JsonNode s : report.get("sections")) for (JsonNode row : s.get("rows")) {
+                JsonNode v = row.get("values").get(key);
+                if (v != null && !v.isNull()) { sum = sum.add(v.decimalValue()); n++; }
+            }
+            assertThat(report.get("lineAverages").get(key).decimalValue()).as(key)
+                    .isEqualByComparingTo(sum.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_UP));
+        }
+        assertThat(report.get("lineAverages").has("batchHours")).isFalse();
     }
 
     @Test
@@ -186,12 +212,23 @@ class QualityReportsIntegrationTest {
         rows.add(row("10:00", "141", Map.of("mc", 12.4, "broken", 5.0, "dd", 5.0)));
         Map<String, Object> body = Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb1, "rows", rows)));
 
+        // Operators and QC supervisors are the unit's operator (QC) and supervisor (viewer) accounts, not typed names.
+        JsonNode people = call(get("/api/masters/people?unitId=" + unit), qc, null, 200);
+        assertThat(people.get("operators").toString()).contains("QC Supervisor").doesNotContain("Management");
+        assertThat(people.get("supervisors").toString()).contains("Management (view only)").doesNotContain("QC Supervisor");
+        Map<String, Object> stranger = new HashMap<>(row("09:50", "140", Map.of("mc", 12.2)));
+        stranger.put("operator", "LAL BABU");
+        call(put("/api/dryer-reports"), qc, Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb1, "rows", List.of(stranger)))), 400);
+        stranger.put("operator", "QC Supervisor");
+        stranger.put("qcSupervisor", "QC Supervisor"); // an operator is not a supervisor
+        call(put("/api/dryer-reports"), qc, Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb1, "rows", List.of(stranger)))), 400);
+
         JsonNode saved = call(put("/api/dryer-reports"), qc, body, 200);
         JsonNode section = saved.get("sections").get(0);
         assertThat(section.get("rows")).hasSize(2);
         assertThat(section.get("rows").get(1).get("serialNo").asInt()).isEqualTo(2);
         assertThat(section.get("rows").get(0).get("variety").asText()).isEqualTo("1010");   // the line's default variety
-        assertThat(section.get("rows").get(0).get("operator").asText()).isEqualTo("LAL BABU");
+        assertThat(section.get("rows").get(0).get("operator").asText()).isEqualTo("QC Supervisor"); // spelled as the account has it
         assertThat(section.get("averages").get("broken").decimalValue()).isEqualByComparingTo("7.00");
         assertThat(saved.get("outOfLimitCount").asInt()).isEqualTo(2);                       // broken 9.0 and ADM 8.5
 
@@ -303,12 +340,41 @@ class QualityReportsIntegrationTest {
         long adminId = call(get("/api/auth/me"), admin, null, 200).get("id").asLong();
         call(put("/api/admin/users/" + adminId), admin, Map.of("fullName", "Administrator", "role", "VIEWER", "active", true), 409);
 
-        // Masters: units and lines are kept by support / the dev admin, not the organization's admin. A new line appears
-        // in the bootstrap; duplicates are refused.
+        // Masters: units and lines are kept by the organization's admin, support and the dev admin; varieties and sample
+        // sources only by support / the dev admin; QC people none of them. A new line appears in the bootstrap; duplicates are refused.
         String dev = login("devadmin", "TestDevAdmin1");
-        call(post("/api/catalog/lines"), admin, Map.of("unitId", unit, "code", "RM-5", "lineType", "RICE"), 403);
-        call(post("/api/catalog/units"), admin, Map.of("name", "Unit 9"), 403);
-        callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "rm-5", "lineType", "RICE", "defaultVariety", "R/BPT", "sortOrder", 5), 201);
+        call(post("/api/catalog/units"), qc, Map.of("name", "Zeta Unit"), 403);
+        JsonNode zeta = call(post("/api/catalog/units"), admin, Map.of("name", "Zeta Unit"), 201);
+        call(post("/api/catalog/units"), admin, Map.of("name", "zeta unit"), 409);
+        JsonNode zetaLine = call(post("/api/catalog/lines"), admin, Map.of("unitId", zeta.get("id").asLong(), "code", "RM-Z", "lineType", "RICE"), 201);
+        call(put("/api/catalog/lines/" + zetaLine.get("id").asLong()), admin, Map.of("unitId", zeta.get("id").asLong(), "code", "RM-Z", "lineType", "RICE", "active", false), 200);
+        call(put("/api/catalog/units/" + zeta.get("id").asLong()), admin, Map.of("name", "Zeta Unit", "active", false), 200);
+        call(post("/api/catalog/varieties"), qc, Map.of("name", "ZETA VARIETY"), 403);
+        call(post("/api/catalog/varieties"), admin, Map.of("name", "SWARNA 2 GRADE " + "12".repeat(8)), 400); // 31 characters
+        JsonNode variety = call(post("/api/catalog/varieties"), admin, Map.of("name", "zeta variety"), 201);
+        assertThat(variety.get("name").asText()).isEqualTo("ZETA VARIETY");
+        call(put("/api/catalog/varieties/" + variety.get("id").asLong()), admin, Map.of("name", "ZETA VARIETY", "active", false), 200);
+        call(post("/api/catalog/sources"), qc, Map.of("parameter", "brownRiceBroken", "name", "Zeta"), 403);
+        // The org admin keeps sample sources too (Settings → Sample sources).
+        JsonNode zetaSource = call(post("/api/catalog/sources"), admin, Map.of("parameter", "brownRiceBroken", "name", "Zeta", "sortOrder", 9), 201);
+        call(put("/api/catalog/sources/" + zetaSource.get("id").asLong()), admin, Map.of("parameter", "brownRiceBroken", "name", "ZETA", "active", false), 200);
+        // A line's process and default variety come from the lists: typed values are refused. Processes: support / dev admin only.
+        callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "rm-5", "lineType", "RICE", "defaultVariety", "6", "sortOrder", 5), 400);
+        callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "rm-5", "lineType", "RICE", "processLabel", "3", "sortOrder", 5), 400);
+        callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "rm-5", "lineType", "RICE", "processLabel", "Paraboiling process", "sortOrder", 5), 400); // a dryer process
+        call(post("/api/catalog/processes"), admin, Map.of("lineType", "RICE", "name", "Double boiled"), 403);
+        call(post("/api/admin/lookups"), admin, Map.of("kind", "RICE_PROCESS", "name", "Double boiled"), 400);
+        JsonNode process = callOrg(post("/api/catalog/processes"), dev, 1, Map.of("lineType", "RICE", "name", "Double  boiled"), 201);
+        assertThat(process.get("name").asText()).isEqualTo("Double boiled"); // processes keep their spelling
+        assertThat(process.get("kind").asText()).isEqualTo("RICE_PROCESS");
+        callOrg(post("/api/catalog/processes"), dev, 1, Map.of("lineType", "RICE", "name", "double boiled"), 409);
+        JsonNode rm5 = callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "rm-5", "lineType", "RICE", "processLabel", "double boiled", "defaultVariety", "swarna", "sortOrder", 5), 201);
+        assertThat(rm5.get("processLabel").asText()).isEqualTo("Double boiled");
+        assertThat(rm5.get("defaultVariety").asText()).isEqualTo("SWARNA");
+        // Switching a process off keeps it on the lines that have it, and they still save; new lines cannot pick it.
+        callOrg(put("/api/catalog/processes/" + process.get("id").asLong()), dev, 1, Map.of("lineType", "RICE", "name", "Double boiled", "active", false), 200);
+        callOrg(put("/api/catalog/lines/" + rm5.get("id").asLong()), dev, 1, Map.of("unitId", unit, "code", "RM-5", "lineType", "RICE", "processLabel", "Double boiled", "defaultVariety", "SWARNA", "sortOrder", 6), 200);
+        callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "RM-6", "lineType", "RICE", "processLabel", "Double boiled"), 400);
         callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "RM-5", "lineType", "RICE"), 409);
         assertThat(lineId(admin, "RM-5")).isPositive();
         call(post("/api/admin/lookups"), admin, Map.of("kind", "OPERATOR", "name", "  new   operator "), 201);
@@ -656,6 +722,7 @@ class QualityReportsIntegrationTest {
         String dev = login("devadmin", "TestDevAdmin1");
         callOrg(post("/api/catalog/units"), dev, 1, Map.of("name", "Unit; drop"), 400);
         callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "RM 9!", "lineType", "RICE"), 400);
+        callOrg(post("/api/catalog/lines"), dev, 1, Map.of("unitId", unit, "code", "MMMMMM33M", "lineType", "RICE"), 400); // at most 8 characters
         call(post("/api/admin/lookups"), admin, Map.of("kind", "OPERATOR", "name", "<script>"), 400);
         call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", -1), 400);
         call(put("/api/admin/limits"), admin, Map.of("reportType", "RICE", "parameter", "finalBroken", "maxValue", 5000), 400);
@@ -667,6 +734,13 @@ class QualityReportsIntegrationTest {
         bad = new HashMap<>(row("09:00", "1", Map.of("mc", 12)));
         bad.put("remarks", "<img src=x>");
         call(put("/api/dryer-reports"), qc, Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb1, "rows", List.of(bad)))), 400);
+        // Times: only real times of day as HH:mm (00:00 to 23:59), on both reports; nothing is saved otherwise.
+        for (String time : List.of("44:44", "24:00", "23:60", "9:30", "0930", "12:5", "", "ab:cd")) {
+            call(put("/api/rice-reports"), qc, riceBody(unit, day, rm1, time, Map.of("mc", 13)), 400);
+            call(put("/api/dryer-reports"), qc, Map.of("unitId", unit, "reportDate", day, "sections", List.of(Map.of("lineId", pb1, "rows", List.of(row(time, "1", Map.of("mc", 12)))))), 400);
+        }
+        call(get("/api/rice-reports?unitId=" + unit + "&date=" + day + "&shift=DAY"), qc, null, 204); // still no report (204 = none)
+        call(get("/api/dryer-reports?unitId=" + unit + "&date=" + day), qc, null, 204);
     }
 
     @Test
@@ -690,6 +764,11 @@ class QualityReportsIntegrationTest {
         assertThat(first.get("collectedByName").asText()).isEqualTo("Ravi Gate");
         call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", "AP@39<b>"), 400);
         call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", "ABCDEF"), 400);
+        // Not a registration number: unknown state code, too many digits, no RTO number, all-zero number, no state at all.
+        for (String bad : new String[]{"XX 39 TA 1234", "AP 39 TA 12345", "AP TA 1234", "AP 39 TA 0000", "1234 5678"}) {
+            JsonNode refused = call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", bad), 400);
+            assertThat(refused.toString()).as(bad).contains("valid vehicle number");
+        }
         call(post("/api/samples"), ravi, Map.of("unitId", unit, "truckNumber", ""), 400);
         call(post("/api/samples"), viewer, Map.of("unitId", unit, "truckNumber", "AP 39 TA 9999"), 403);
 
@@ -697,6 +776,7 @@ class QualityReportsIntegrationTest {
         JsonNode warning = call(post("/api/samples"), qc, Map.of("unitId", unit, "truckNumber", "AP39TA1234"), 409);
         assertThat(warning.get("code").asText()).isEqualTo("SAMPLE_ALREADY_COLLECTED");
         assertThat(warning.get("error").asText()).contains("already collected today by Ravi Gate (gate.ravi) at");
+        assertThat(warning.get("error").asText()).containsPattern(" at \\d{1,2}:\\d{2} (AM|PM)"); // 12-hour time in messages
         assertThat(warning.get("earlier")).hasSize(1);
         assertThat(call(get("/api/samples"), qc, null, 200)).hasSize(1);
         // The second person may still record it.
@@ -845,9 +925,9 @@ class QualityReportsIntegrationTest {
         JsonNode created = call(post("/api/dev/staff"), dev, Map.of("username", "catalog.help", "fullName", "Catalog Help", "role", "SUPPORT"), 201);
         String support = firstLogin("catalog.help", created.get("generatedPassword").asText());
 
-        // Varieties: support and dev admin only; the org admin can no longer add or change them.
+        // Varieties: support, the dev admin and the org admin (through the variety list, not the pick-list call); not QC.
         call(post("/api/admin/lookups"), admin, Map.of("kind", "VARIETY", "name", "BPT"), 400);
-        call(post("/api/catalog/varieties"), admin, Map.of("name", "BPT"), 403);
+        call(post("/api/catalog/varieties"), admin, Map.of("name", "Admin Variety"), 201);
         call(post("/api/catalog/varieties"), qc, Map.of("name", "BPT"), 403);
         JsonNode bpt = callOrg(post("/api/catalog/varieties"), support, org, Map.of("name", " bpt "), 201);
         assertThat(bpt.get("name").asText()).isEqualTo("BPT");
@@ -861,7 +941,7 @@ class QualityReportsIntegrationTest {
         // Sources: only for sections 3 and 4 readings; names are tidied; no duplicates.
         callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "mc", "name", "A"), 400);
         callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "nope", "name", "A"), 400);
-        call(post("/api/catalog/sources"), admin, Map.of("parameter", "vta1Broken", "name", "A"), 403);
+        call(post("/api/catalog/sources"), qc, Map.of("parameter", "vta1Broken", "name", "A"), 403);
         long a = callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "vta1Broken", "name", "machine a", "sortOrder", 1), 201).get("id").asLong();
         callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "vta1Broken", "name", "MACHINE B", "sortOrder", 2), 201);
         long c = callOrg(post("/api/catalog/sources"), support, org, Map.of("parameter", "vta1Broken", "name", "Machine C", "sortOrder", 3), 201).get("id").asLong();
@@ -1020,12 +1100,60 @@ class QualityReportsIntegrationTest {
         callOrg(put("/api/admin/users/" + newAdminId), support, org, Map.of("fullName", "Unit Admin", "role", "VIEWER", "active", true, "unitId", unit), 200);
         callOrg(delete("/api/admin/users/" + newAdminId), support, org, null, 204);
 
-        // Units and lines: support adds them; an organization's admin cannot.
+        // Units and lines: support adds them, and so can the organization's admin.
         JsonNode u2 = callOrg(post("/api/catalog/units"), support, org, Map.of("name", "Unit 2"), 201);
         callOrg(post("/api/catalog/lines"), support, org, Map.of("unitId", u2.get("id").asLong(), "code", "RM-1", "lineType", "RICE"), 201);
-        call(put("/api/catalog/units/" + u2.get("id").asLong()), admin, Map.of("name", "Unit Two"), 403);
+        call(put("/api/catalog/units/" + u2.get("id").asLong()), admin, Map.of("name", "Unit Two"), 200);
         // A user of unit 1 does not see unit 2 at all.
         call(get("/api/rice-reports?unitId=" + u2.get("id").asLong() + "&date=" + day + "&shift=DAY"), qc1, null, 404);
+    }
+
+    @Test
+    @Order(22)
+    void adminsSetTheReadingTimesAndAReportCanLeaveOneOut() throws Exception {
+        String admin = login("admin", "TestAdmin1"), qc = login("qc", "TestQuality1"), viewer = login("viewer", "TestViewer1");
+        JsonNode masters = call(get("/api/masters"), qc, null, 200);
+        assertThat(masters.get("riceTimes").toString()).isEqualTo("[\"09:00\",\"12:00\",\"15:00\",\"18:00\"]");
+        assertThat(masters.get("riceNightTimes").toString()).isEqualTo("[\"21:00\",\"00:00\",\"03:00\",\"06:00\"]");
+
+        // Admins only; the times are checked and put in shift order (night: evening before morning).
+        call(put("/api/admin/rice-times"), qc, Map.of("dayTimes", List.of("09:00"), "nightTimes", List.of("21:00")), 403);
+        call(put("/api/admin/rice-times"), admin, Map.of("dayTimes", List.of("44:44"), "nightTimes", List.of("21:00")), 400);
+        call(put("/api/admin/rice-times"), admin, Map.of("dayTimes", List.of(), "nightTimes", List.of("21:00")), 400);
+        call(put("/api/admin/rice-times"), admin, Map.of("dayTimes", List.of("09:00", "09:00"), "nightTimes", List.of("21:00")), 400);
+        JsonNode set = call(put("/api/admin/rice-times"), admin, Map.of("dayTimes", List.of("16:00", "08:00", "12:00"), "nightTimes", List.of("02:00", "22:00")), 200);
+        assertThat(set.get("dayTimes").toString()).isEqualTo("[\"08:00\",\"12:00\",\"16:00\"]");
+        assertThat(set.get("nightTimes").toString()).isEqualTo("[\"22:00\",\"02:00\"]");
+        masters = call(get("/api/masters"), viewer, null, 200);
+        assertThat(masters.get("riceTimes").toString()).isEqualTo("[\"08:00\",\"12:00\",\"16:00\"]");
+
+        // A report leaves out a standard time; kept on the report, and checked.
+        long rm1 = lineId(admin, "RM-1"), unit = -1;
+        for (JsonNode l : call(get("/api/masters"), admin, null, 200).get("lines")) if (l.get("id").asLong() == rm1) unit = l.get("unitId").asLong();
+        String day = com.pafpl.qc.config.AppTime.today().minusDays(40).toString();
+        Map<String, Object> body = riceBody(unit, day, rm1, "08:00", Map.of("brownRiceBroken", 1));
+        body.put("skippedTimes", List.of("16:00"));
+        JsonNode saved = call(put("/api/rice-reports"), admin, body, 200);
+        assertThat(saved.get("skippedTimes").toString()).isEqualTo("[\"16:00\"]");
+        Map<String, Object> bad = riceBody(unit, day, rm1, "08:00", Map.of("brownRiceBroken", 1));
+        bad.put("skippedTimes", List.of("25:00"));
+        call(put("/api/rice-reports"), admin, bad, 400);
+        // Left out (no skippedTimes): unchanged; empty: none left out.
+        Map<String, Object> keep = new HashMap<>(Map.of("unitId", unit, "reportDate", day, "shift", "DAY", "lines", List.of(), "version", saved.get("version").asLong()));
+        assertThat(call(put("/api/rice-reports"), admin, keep, 200).get("skippedTimes").toString()).isEqualTo("[\"16:00\"]");
+        keep.put("skippedTimes", List.of());
+        assertThat(call(put("/api/rice-reports"), admin, keep, 200).get("skippedTimes").toString()).isEqualTo("[]");
+        call(delete("/api/rice-reports/" + saved.get("id").asLong()), admin, null, 204);
+
+        // The change is logged, and the dev admin can roll it back to the built-in times.
+        String dev = login("devadmin", "TestDevAdmin1");
+        JsonNode change = null;
+        for (JsonNode e : call(get("/api/dev/activity?actor=admin&from=2020-01-01"), dev, null, 200))
+            if (change == null && e.get("targetType").asText().equals("RICE_TIMES")) change = e;
+        assertThat(change).isNotNull();
+        assertThat(change.get("canRollBack").asBoolean()).isTrue();
+        call(post("/api/dev/activity/" + change.get("id").asLong() + "/rollback"), dev, null, 200);
+        assertThat(call(get("/api/masters"), qc, null, 200).get("riceTimes").toString()).isEqualTo("[\"09:00\",\"12:00\",\"15:00\",\"18:00\"]");
     }
 
     private static Map<String, Object> riceBody(long unit, String date, long lineId, String time, Map<String, Object> values) {
@@ -1041,7 +1169,8 @@ class QualityReportsIntegrationTest {
     }
 
     private static Map<String, Object> row(String time, String batch, Map<String, Object> values) {
-        return Map.of("time", time, "batchNo", batch, "dryersNo", "3", "operator", " lal  babu ".toUpperCase(), "qcSupervisor", "M.PRASAD", "values", values);
+        // The starter accounts: "qc" is an operator, "viewer" a supervisor (both across the organization).
+        return Map.of("time", time, "batchNo", batch, "dryersNo", "3", "operator", " qc  supervisor ", "qcSupervisor", "Management (view only)", "values", values);
     }
 
     private long unitId(String token) throws Exception {
@@ -1066,6 +1195,10 @@ class QualityReportsIntegrationTest {
         long unit = unitId(admin);
         JsonNode created = call(post("/api/admin/users"), admin, Map.of("username", "never.locked", "fullName", "Never Locked", "role", "VIEWER", "unitId", unit, "allLines", true), 201);
         assertThat(created.get("generatedPassword").asText()).doesNotContainPattern("[0Oo1lIi]"); // no look-alike characters
+        // Username 3 to 20 characters, full name at most 50.
+        call(post("/api/admin/users"), admin, Map.of("username", "a".repeat(21), "fullName", "Long Id", "role", "VIEWER", "unitId", unit, "allLines", true), 400);
+        call(post("/api/admin/users"), admin, Map.of("username", "name.ok", "fullName", "A".repeat(51), "role", "VIEWER", "unitId", unit, "allLines", true), 400);
+        call(post("/api/admin/users"), admin, Map.of("username", "a".repeat(20), "fullName", "A".repeat(50), "role", "VIEWER", "unitId", unit, "allLines", true), 201);
 
         // Any number of wrong passwords: each is refused, and the right one still works straight after.
         for (int i = 0; i < 10; i++) call(post("/api/auth/login"), null, Map.of("username", "never.locked", "password", "Wrong-guess" + i), 401);

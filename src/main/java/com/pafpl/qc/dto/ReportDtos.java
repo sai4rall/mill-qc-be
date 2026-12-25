@@ -63,10 +63,18 @@ public final class ReportDtos {
                                     /** Only the lines being saved; lines left out stay as they are. A line with nothing in it is cleared. */
                                     @Valid List<RiceLineDto> lines,
                                     /** The report's version the screen loaded (null: no report yet); used to notice a report deleted meanwhile. */
-                                    Long version) {}
+                                    Long version,
+                                    /** Standard reading times left out of this report (null: unchanged; empty: none left out). */
+                                    @Size(max = 12, message = "At most 12 times can be left out") List<@NotNull @Pattern(regexp = TIME, message = "Time must be HH:mm") String> skippedTimes) {}
 
     public record RiceReportDto(Long id, Long unitId, String unitName, LocalDate reportDate, Shift shift, ReportStatus status,
-                                int outOfLimitCount, Audit audit, List<RiceLineDto> lines, Long version) {}
+                                int outOfLimitCount, Audit audit, List<RiceLineDto> lines, Long version,
+                                /** Standard reading times left out of this report. */
+                                List<String> skippedTimes,
+                                /** Average of each column over every reading of every rice mill shown (blank cells ignored). */
+                                Map<String, BigDecimal> millAverages,
+                                /** Average yielding of the rice mills shown that have one. */
+                                BigDecimal millYielding) {}
 
     // ------------------------------------------------------------------ Paddy dryer (paraboil) analysis
 
@@ -99,7 +107,9 @@ public final class ReportDtos {
                                      Long version) {}
 
     public record DryerReportDto(Long id, Long unitId, String unitName, LocalDate reportDate, ReportStatus status,
-                                 int outOfLimitCount, Audit audit, List<DryerSectionDto> sections, Long version) {}
+                                 int outOfLimitCount, Audit audit, List<DryerSectionDto> sections, Long version,
+                                 /** Average of each averaged column over every batch of every dryer line shown (blank cells ignored). */
+                                 Map<String, BigDecimal> lineAverages) {}
 
     // ------------------------------------------------------------------ Lists and dashboard
 

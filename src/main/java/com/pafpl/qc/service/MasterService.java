@@ -2,6 +2,7 @@ package com.pafpl.qc.service;
 
 import com.pafpl.qc.domain.DryerParam;
 import com.pafpl.qc.domain.Enums.ReportType;
+import com.pafpl.qc.domain.Enums.Shift;
 import com.pafpl.qc.domain.RiceParam;
 import com.pafpl.qc.dto.MasterDtos.*;
 import com.pafpl.qc.dto.Snapshots.*;
@@ -26,8 +27,6 @@ import java.util.Optional;
 @Service
 public class MasterService {
 
-    /** The reading times of the rice sheet. Other times can still be recorded. */
-    static final List<String> RICE_TIMES = List.of("09:00", "12:00", "15:00", "18:00");
 
     private final UnitRepository units;
     private final ProcessLineRepository lines;
@@ -38,9 +37,12 @@ public class MasterService {
     private final DryerReportService dryerReports;
     private final ReportSupport support;
     private final ActivityLog activity;
+    private final com.pafpl.qc.repository.OrganizationRepository orgs;
 
     public MasterService(UnitRepository units, ProcessLineRepository lines, LookupItemRepository lookups, QualityLimitRepository limits,
-                         ParamSourceRepository sources, RiceReportService riceReports, DryerReportService dryerReports, ReportSupport support, ActivityLog activity) {
+                         ParamSourceRepository sources, RiceReportService riceReports, DryerReportService dryerReports, ReportSupport support, ActivityLog activity,
+                         com.pafpl.qc.repository.OrganizationRepository orgs) {
+        this.orgs = orgs;
         this.sources = sources;
         this.support = support;
         this.activity = activity;
@@ -63,8 +65,36 @@ public class MasterService {
                 limits.findByOrgId(orgId).stream().map(LimitDto::from).toList(),
                 Arrays.stream(RiceParam.values()).map(p -> new ParamDto(p.key(), p.label(), p.group(), true, p.sourced())).toList(),
                 Arrays.stream(DryerParam.values()).map(p -> new ParamDto(p.key(), p.label(), null, p.averaged(), false)).toList(),
-                RICE_TIMES,
-                sources.findByOrgIdOrderByParameterAscSortOrderAscNameAsc(orgId).stream().map(SourceDto::from).toList());
+                riceTimes(orgId).dayTimes(),
+                sources.findByOrgIdOrderByParameterAscSortOrderAscNameAsc(orgId).stream().map(SourceDto::from).toList(),
+                riceTimes(orgId).nightTimes());
+    }
+
+    // ---- Rice reading times (admins, Settings → Reading times)
+
+    /** The organization's standard rice reading times (the built-in ones until an admin changes them). */
+    @Transactional(readOnly = true)
+    public RiceTimesRequest riceTimes(Long orgId) {
+        com.pafpl.qc.entity.Organization org = orgs.findById(orgId).orElseThrow(() -> new ResourceNotFoundException("Organization not found"));
+        return new RiceTimesRequest(RiceTimes.parse(org.getRiceDayTimes(), RiceTimes.DAY_DEFAULT), RiceTimes.parse(org.getRiceNightTimes(), RiceTimes.NIGHT_DEFAULT));
+    }
+
+    /** Changes the standard reading times. Reports already recorded keep every reading they have. */
+    @Transactional
+    public RiceTimesRequest saveRiceTimes(RiceTimesRequest request) {
+        Long orgId = support.orgId();
+        com.pafpl.qc.entity.Organization org = orgs.lockById(orgId).orElseThrow(() -> new ResourceNotFoundException("Organization not found"));
+        RiceTimesRequest before = riceTimes(orgId);
+        List<String> day = RiceTimes.checked(request.dayTimes(), Shift.DAY, 1, RiceTimes.MAX, "Day shift");
+        List<String> night = RiceTimes.checked(request.nightTimes(), Shift.NIGHT, 1, RiceTimes.MAX, "Night shift");
+        // The built-in times are kept as "not set", so a later change of the built-in ones still reaches this organization.
+        org.setRiceDayTimes(day.equals(RiceTimes.DAY_DEFAULT) ? null : RiceTimes.join(day));
+        org.setRiceNightTimes(night.equals(RiceTimes.NIGHT_DEFAULT) ? null : RiceTimes.join(night));
+        orgs.saveAndFlush(org);
+        RiceTimesRequest after = new RiceTimesRequest(day, night);
+        if (!after.equals(before))
+            activity.record("UPDATE", "RICE_TIMES", orgId, orgId, "Changed the rice reading times (day: " + String.join(", ", day) + "; night: " + String.join(", ", night) + ")", before, after);
+        return after;
     }
 
     // ---- Units (support / dev admin, from Varieties and sources → Units and lines)
@@ -101,8 +131,9 @@ public class MasterService {
         line.setUnitId(request.unitId());
         line.setCode(code);
         line.setLineType(request.lineType());
-        line.setProcessLabel(ReportSupport.clean(request.processLabel()));
-        line.setDefaultVariety(ReportSupport.clean(request.defaultVariety()));
+        // Process and default variety come from their lists (an old value the line already has may stay).
+        line.setProcessLabel(fromList(processKind(request.lineType()), request.processLabel(), line.getProcessLabel(), "Process"));
+        line.setDefaultVariety(fromList(LookupKind.VARIETY, request.defaultVariety(), line.getDefaultVariety(), "Default variety"));
         line.setDefectLabel(request.lineType() == ReportType.DRYER ? ReportSupport.clean(request.defectLabel()) : null);
         if (request.sortOrder() != null) line.setSortOrder(request.sortOrder());
         if (request.active() != null) line.setActive(request.active());
@@ -111,27 +142,59 @@ public class MasterService {
         return LineDto.from(line);
     }
 
+    private static LookupKind processKind(ReportType type) {
+        return type == ReportType.RICE ? LookupKind.RICE_PROCESS : LookupKind.DRYER_PROCESS;
+    }
+
+    /**
+     * A value picked from one of the organization's lists, spelled as the list has it; blank gives null. {@code current}
+     * (the line's value now) is accepted as it is, so a line set up before the lists still saves.
+     */
+    private String fromList(LookupKind kind, String sent, String current, String what) {
+        String value = ReportSupport.clean(sent);
+        if (value == null) return null;
+        if (value.equals(current)) return current;
+        return lookups.findByOrgIdOrderByKindAscNameAsc(support.orgId()).stream()
+                .filter(i -> i.getKind() == kind && i.isActive() && i.getName().equalsIgnoreCase(value))
+                .map(LookupItem::getName).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(what + " \"" + value + "\" is not in the list. Pick one from the list"
+                        + (kind == LookupKind.VARIETY ? " (Varieties)." : " (Processes, kept by support).")));
+    }
+
     // ---- Pick-lists
 
-    /** Operators and QC supervisors, from the admin's Settings. Varieties are kept by support ({@link #saveVariety}). */
+    /** Operators and QC supervisors, from the admin's Settings. Varieties go through {@link #saveVariety}. */
     @Transactional
     public LookupDto saveLookup(Long id, LookupRequest request) {
-        if (request.kind() == LookupKind.VARIETY) throw new IllegalArgumentException("Varieties are managed by support. Ask your support contact to add or switch one off.");
+        if (request.kind() == LookupKind.RICE_PROCESS || request.kind() == LookupKind.DRYER_PROCESS
+                || (id != null && lookups.findById(id).filter(i -> i.getKind() == LookupKind.RICE_PROCESS || i.getKind() == LookupKind.DRYER_PROCESS).isPresent()))
+            throw new IllegalArgumentException("Processes are kept by support. Ask your support contact to add one.");
+        if (request.kind() == LookupKind.VARIETY) throw new IllegalArgumentException("Varieties have their own list: Settings → Pick lists → Varieties.");
         if (id != null && lookups.findById(id).filter(i -> i.getKind() == LookupKind.VARIETY).isPresent()) {
-            throw new IllegalArgumentException("Varieties are managed by support. Ask your support contact to add or switch one off.");
+            throw new IllegalArgumentException("Varieties have their own list: Settings → Pick lists → Varieties.");
         }
         return writeLookup(id, request);
     }
 
-    /** Adds a variety, renames it or switches it on/off for the current organization (support / dev admin). */
+    /** Adds a variety, renames it or switches it on/off for the current organization (admin, support, dev admin). */
     @Transactional
     public LookupDto saveVariety(Long id, VarietyRequest request) {
         if (id != null && lookups.findById(id).filter(i -> i.getKind() != LookupKind.VARIETY).isPresent()) throw new ResourceNotFoundException("Variety not found: " + id);
         return writeLookup(id, new LookupRequest(LookupKind.VARIETY, request.name(), request.active()));
     }
 
+    /** Adds a process, renames it or switches it on/off (support / dev admin). Lines keep the name they were given. */
+    @Transactional
+    public LookupDto saveProcess(Long id, ProcessRequest request) {
+        LookupKind kind = processKind(request.lineType());
+        if (id != null && lookups.findById(id).filter(i -> i.getKind() != kind).isPresent()) throw new ResourceNotFoundException("Process not found: " + id);
+        return writeLookup(id, new LookupRequest(kind, request.name(), request.active()));
+    }
+
     private LookupDto writeLookup(Long id, LookupRequest request) {
-        String name = ReportSupport.clean(request.name()).toUpperCase();
+        // Processes keep the spelling they are given ("Steam process"); the other lists are in capitals.
+        boolean process = request.kind() == LookupKind.RICE_PROCESS || request.kind() == LookupKind.DRYER_PROCESS;
+        String name = process ? ReportSupport.clean(request.name()) : ReportSupport.clean(request.name()).toUpperCase();
         Long orgId = support.orgId();
         LookupItem item = id == null ? new LookupItem() : lookups.findById(id).filter(i -> i.getOrgId().equals(orgId))
                 .orElseThrow(() -> new ResourceNotFoundException("Item not found: " + id));
@@ -149,7 +212,7 @@ public class MasterService {
 
     // ---- Sample sources of rice parameters
 
-    /** Adds, renames, reorders or switches on/off a sample source of a rice parameter (support / dev admin). */
+    /** Adds, renames, reorders or switches on/off a sample source of a rice parameter (admin, support, dev admin). */
     @Transactional
     public SourceDto saveSource(Long id, SourceRequest request) {
         RiceParam param = RiceParam.byKey(request.parameter()).filter(RiceParam::sourced)

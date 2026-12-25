@@ -96,7 +96,8 @@ public class RiceReportService {
             });
             return null;
         }
-        RiceReport report = write(new RiceReportRequest(snapshot.unitId(), snapshot.reportDate(), snapshot.shift(), snapshot.lines(), null), who, true);
+        RiceReport report = write(new RiceReportRequest(snapshot.unitId(), snapshot.reportDate(), snapshot.shift(), snapshot.lines(), null,
+                Optional.ofNullable(snapshot.skippedTimes()).orElse(List.of())), who, true);
         Map<Long, RiceLineDto> byLine = snapshot.lines().stream().collect(Collectors.toMap(RiceLineDto::lineId, l -> l));
         for (RiceReportLine line : report.getLines()) {
             RiceLineDto was = byLine.get(line.getLineId());
@@ -165,6 +166,12 @@ public class RiceReportService {
             if (isNew || !content(line).equals(beforeContent)) line.getState().changed(who, now);
         }
         if (restore) report.getLines().removeIf(l -> !listed.contains(l.getLineId()));
+        if (request.skippedTimes() != null) {
+            String skipped = RiceTimes.join(RiceTimes.checked(request.skippedTimes(), request.shift(), 0, RiceTimes.MAX, "Times left out"));
+            if (!restore && !Objects.equals(skipped, report.getSkippedTimes()) && report.getStatus() == ReportStatus.SUBMITTED)
+                throw new ConflictException("This report has been submitted and is locked. Ask an admin to reopen it.");
+            report.setSkippedTimes(skipped);
+        }
 
         settle(report);
         report.setOutOfLimitCount(countOutOfLimit(report, support.limits(ReportType.RICE)));
@@ -181,7 +188,7 @@ public class RiceReportService {
         }
         if (stored.isSubmitted()) throw new ConflictException(code + " has been submitted and is locked. Ask an admin to reopen it.");
         if (sent == null || sent != stored.getVersion()) {
-            String when = stored.getUpdatedAt() == null ? "" : " at " + stored.getUpdatedAt().toLocalTime().withSecond(0).withNano(0);
+            String when = stored.getUpdatedAt() == null ? "" : " at " + com.pafpl.qc.config.AppTime.time12(stored.getUpdatedAt().toLocalTime());
             String by = stored.getUpdatedBy() == null ? "someone else" : stored.getUpdatedBy();
             throw new ConflictException(code + " was changed by " + by + when + " while you were working on it. "
                     + "Reload to see the latest version, then enter your change again.");
@@ -439,7 +446,10 @@ public class RiceReportService {
         return new RiceReportDto(r.getId(), r.getUnitId(), support.unitNames().get(r.getUnitId()), r.getReportDate(), r.getShift(),
                 status, out,
                 new Audit(r.getCreatedBy(), r.getCreatedAt(), r.getUpdatedBy(), r.getUpdatedAt(), submittedBy, submittedAt), lines,
-                r.getId() == null ? null : r.getVersion());
+                r.getId() == null ? null : r.getVersion(),
+                RiceTimes.parse(r.getSkippedTimes(), List.of()),
+                millAverages(shown),
+                com.pafpl.qc.domain.QualityMath.average(shown.stream().map(RiceReportLine::getYielding).filter(Objects::nonNull).toList()));
     }
 
     static LineStateDto stateDto(LineState s) {
@@ -450,6 +460,16 @@ public class RiceReportService {
         Map<String, BigDecimal> values = new LinkedHashMap<>();
         for (RiceParam p : RiceParam.values()) values.put(p.key(), p.read(reading));
         return new RiceReadingDto(reading.getReadingTime(), values, readSources(reading.getSources()));
+    }
+
+    /** Average of each column over all readings of all the given rice mills, each reading counting once. */
+    static Map<String, BigDecimal> millAverages(List<RiceReportLine> lines) {
+        Map<String, BigDecimal> averages = new LinkedHashMap<>();
+        for (RiceParam p : RiceParam.values()) {
+            BigDecimal avg = QualityMath.average(lines.stream().flatMap(l -> l.getReadings().stream()).map(p::read).toList());
+            if (avg != null) averages.put(p.key(), avg);
+        }
+        return averages;
     }
 
     /** Average of each column over the line's readings (blank cells ignored; no key when the column is empty). */

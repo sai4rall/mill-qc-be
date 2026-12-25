@@ -5,8 +5,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
-import java.nio.charset.StandardCharsets;
-
 final class Downloads {
     private Downloads() {}
 
@@ -16,7 +14,9 @@ final class Downloads {
         String fileName = name.replaceAll("[^A-Za-z0-9._-]+", "_") + ".xlsx";
         return ResponseEntity.ok()
                 .contentType(XLSX)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build().toString())
+                // The name is plain ASCII already, so a plain filename="…": with a charset Spring also adds an encoded
+                // "=?UTF-8?Q?…?=" form that some clients save as the file name (….xlsx_=, which Excel will not open).
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(fileName).build().toString())
                 .body(body);
     }
 }

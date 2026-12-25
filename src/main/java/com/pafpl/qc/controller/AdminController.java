@@ -38,6 +38,11 @@ public class AdminController {
     @Operation(summary = "Set, change or remove a limit", description = "Both ends blank removes it. Every report of that type is then recounted against the new limits.")
     public List<LimitDto> saveLimit(@Valid @RequestBody LimitRequest request) { return masters.saveLimit(request); }
 
+    @PutMapping("/rice-times")
+    @Operation(summary = "Set the standard rice reading times of each shift",
+            description = "1 to 12 times per shift, HH:mm. New reports show these; readings already recorded stay. A report can still leave a time out or add another.")
+    public RiceTimesRequest saveRiceTimes(@Valid @RequestBody RiceTimesRequest request) { return masters.saveRiceTimes(request); }
+
     @GetMapping("/users")
     public List<UserDto> users() { return users.list(); }
 

@@ -17,6 +17,11 @@ public class Organization {
     private boolean active = true;
     @Column(name = "created_at")
     private LocalDateTime createdAt;
+    /** Standard rice reading times, "09:00,12:00,…" (null: the built-in ones). See {@code RiceTimes}. */
+    @Column(name = "rice_day_times", length = 120)
+    private String riceDayTimes;
+    @Column(name = "rice_night_times", length = 120)
+    private String riceNightTimes;
 
     public Long getId() { return id; }
     public String getName() { return name; }
@@ -25,4 +30,8 @@ public class Organization {
     public void setActive(boolean active) { this.active = active; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public String getRiceDayTimes() { return riceDayTimes; }
+    public void setRiceDayTimes(String riceDayTimes) { this.riceDayTimes = riceDayTimes; }
+    public String getRiceNightTimes() { return riceNightTimes; }
+    public void setRiceNightTimes(String riceNightTimes) { this.riceNightTimes = riceNightTimes; }
 }

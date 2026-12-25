@@ -5,7 +5,10 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 /**
  * The business calendar. Mills operate in one time zone (default Asia/Kolkata, set app.timezone to change), so
@@ -21,6 +24,11 @@ public class AppTime {
     }
 
     public static LocalDate today() { return LocalDate.now(clock); }
+
+    private static final DateTimeFormatter TIME_12H = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+
+    /** A time as people read it in messages, Excel and the screens: "6:19 PM" (12-hour; stored times stay 24-hour). */
+    public static String time12(LocalTime t) { return t == null ? "" : t.format(TIME_12H); }
 
     /** Tests only. */
     public static void useClock(Clock c) { clock = c; }

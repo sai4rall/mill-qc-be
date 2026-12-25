@@ -10,5 +10,6 @@ public final class Enums {
     public enum ReportType { RICE, DRYER }
     public enum ReportStatus { DRAFT, SUBMITTED }
     public enum Shift { DAY, NIGHT }
-    public enum LookupKind { VARIETY, OPERATOR, SUPERVISOR }
+    /** RICE_PROCESS / DRYER_PROCESS: the processes a line can be set to (support / dev admin; since 25 Dec 2026). New kinds go at the end. */
+    public enum LookupKind { VARIETY, OPERATOR, SUPERVISOR, RICE_PROCESS, DRYER_PROCESS }
 }

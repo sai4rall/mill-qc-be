@@ -68,6 +68,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/dev/orgs").hasAnyRole("DEV_ADMIN", "SUPPORT")
                 .requestMatchers("/api/dev/**").hasRole("DEV_ADMIN")
+                // Units, lines, varieties and sample sources: also the organization's own admins (Settings, since 25 Dec 2026). Processes: support only.
+                .requestMatchers("/api/catalog/units", "/api/catalog/units/**", "/api/catalog/lines", "/api/catalog/lines/**",
+                        "/api/catalog/varieties", "/api/catalog/varieties/**", "/api/catalog/sources", "/api/catalog/sources/**").hasAnyRole("ADMIN", "DEV_ADMIN", "SUPPORT")
                 .requestMatchers("/api/catalog/**").hasAnyRole("DEV_ADMIN", "SUPPORT")
                 // Users of an organization: its admins, support and dev admins (each only for the roles below their own).
                 .requestMatchers("/api/admin/users", "/api/admin/users/**").hasAnyRole("ADMIN", "DEV_ADMIN", "SUPPORT")

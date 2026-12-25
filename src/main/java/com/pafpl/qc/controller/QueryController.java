@@ -7,6 +7,7 @@ import com.pafpl.qc.dto.MasterDtos.Bootstrap;
 import com.pafpl.qc.dto.ReportDtos.Dashboard;
 import com.pafpl.qc.dto.ReportDtos.ReportSummary;
 import com.pafpl.qc.service.MasterService;
+import com.pafpl.qc.service.PeopleService;
 import com.pafpl.qc.service.ReportQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,10 +27,18 @@ public class QueryController {
 
     private final ReportQueryService queries;
     private final MasterService masters;
+    private final PeopleService people;
 
-    public QueryController(ReportQueryService queries, MasterService masters) {
+    public QueryController(ReportQueryService queries, MasterService masters, PeopleService people) {
         this.queries = queries;
         this.masters = masters;
+        this.people = people;
+    }
+
+    @GetMapping("/masters/people")
+    @Operation(summary = "Operators and supervisors of a unit", description = "Full names of the active operator (QC) and supervisor (viewer) accounts working in the unit or the whole organization, for the paraboil batches.")
+    public PeopleService.People people(@RequestParam Long unitId) {
+        return people.of(unitId);
     }
 
     @GetMapping("/masters")

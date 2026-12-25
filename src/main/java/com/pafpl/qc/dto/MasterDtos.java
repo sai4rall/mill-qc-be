@@ -50,14 +50,21 @@ public final class MasterDtos {
 
     /** Everything the screens need to draw the entry grids, in one call. */
     public record Bootstrap(List<UnitDto> units, List<LineDto> lines, List<LookupDto> lookups, List<LimitDto> limits,
-                            List<ParamDto> riceParams, List<ParamDto> dryerParams, List<String> riceTimes, List<SourceDto> sources) {}
+                            List<ParamDto> riceParams, List<ParamDto> dryerParams, List<String> riceTimes, List<SourceDto> sources,
+                            /** The night shift's standard reading times (riceTimes: the day shift's), in shift order. */
+                            List<String> riceNightTimes) {}
+
+    /** An organization's standard rice reading times per shift (Settings); also the activity-log snapshot. */
+    public record RiceTimesRequest(
+            @NotNull(message = "Day shift times are required") @Size(min = 1, max = 12, message = "Day shift: 1 to 12 times") List<@NotNull @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$", message = "Times must be HH:mm, 00:00 to 23:59") String> dayTimes,
+            @NotNull(message = "Night shift times are required") @Size(min = 1, max = 12, message = "Night shift: 1 to 12 times") List<@NotNull @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$", message = "Times must be HH:mm, 00:00 to 23:59") String> nightTimes) {}
 
     public record UnitRequest(@NotBlank(message = "Name is required") @Size(max = 50, message = "Name must be at most 50 characters") @Pattern(regexp = Rules.LABEL, message = "Name: " + Rules.LABEL_MSG) String name,
                               Boolean active) {}
 
     public record LineRequest(
             @NotNull(message = "Unit is required") Long unitId,
-            @NotBlank(message = "Code is required") @Size(max = 20, message = "Code must be at most 20 characters") @Pattern(regexp = Rules.CODE, message = "Code: " + Rules.CODE_MSG) String code,
+            @NotBlank(message = "Code is required") @Size(max = 8, message = "Code must be at most 8 characters, e.g. RM-1") @Pattern(regexp = Rules.CODE, message = "Code: " + Rules.CODE_MSG) String code,
             @NotNull(message = "Type is required") ReportType lineType,
             @Size(max = 50, message = "Process must be at most 50 characters") @Pattern(regexp = Rules.LABEL, message = "Process: " + Rules.LABEL_MSG) String processLabel,
             @Size(max = 30, message = "Variety must be at most 30 characters") @Pattern(regexp = Rules.LABEL, message = "Variety: " + Rules.LABEL_MSG) String defaultVariety,
@@ -69,7 +76,13 @@ public final class MasterDtos {
                                 Boolean active) {}
 
     /** A variety of the organization (support / dev admin only). */
-    public record VarietyRequest(@NotBlank(message = "Name is required") @Size(max = 100, message = "Name must be at most 100 characters") @Pattern(regexp = Rules.LABEL, message = "Name: " + Rules.LABEL_MSG) String name,
+    /** At most 30 characters: the most a report keeps for a line's variety (ReportDtos), and it fits the entry screens. */
+    public record VarietyRequest(@NotBlank(message = "Name is required") @Size(max = 30, message = "Variety must be at most 30 characters") @Pattern(regexp = Rules.LABEL, message = "Name: " + Rules.LABEL_MSG) String name,
+                                 Boolean active) {}
+
+    /** A process a line can be set to (support / dev admin only); its type says which list. */
+    public record ProcessRequest(@NotNull(message = "Type is required") ReportType lineType,
+                                 @NotBlank(message = "Name is required") @Size(max = 50, message = "Process must be at most 50 characters") @Pattern(regexp = Rules.LABEL, message = "Process: " + Rules.LABEL_MSG) String name,
                                  Boolean active) {}
 
     /** A sample source of a rice parameter (support / dev admin only). */

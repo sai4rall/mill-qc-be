@@ -45,6 +45,9 @@ public class RiceReport {
     private String submittedBy;
     @Column(name = "submitted_at")
     private LocalDateTime submittedAt;
+    /** Standard reading times left out of this report, "15:00,18:00" (null: none). */
+    @Column(name = "skipped_times", length = 120)
+    private String skippedTimes;
     @OneToMany(mappedBy = "report", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<RiceReportLine> lines = new ArrayList<>();
 
@@ -73,4 +76,6 @@ public class RiceReport {
     public void setSubmittedAt(LocalDateTime submittedAt) { this.submittedAt = submittedAt; }
     public List<RiceReportLine> getLines() { return lines; }
     public void setLines(List<RiceReportLine> lines) { this.lines = lines; }
+    public String getSkippedTimes() { return skippedTimes; }
+    public void setSkippedTimes(String skippedTimes) { this.skippedTimes = skippedTimes; }
 }

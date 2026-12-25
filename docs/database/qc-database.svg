@@ -1,0 +1,840 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1290" viewBox="0 0 1920 1290" font-family="Inter, Helvetica, Arial, sans-serif">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="40" y="48" font-size="22" font-weight="700" fill="#222">Quality Check System · database (PostgreSQL 17, Flyway V1–V13)</text>
+<rect x="1000" y="25" width="140" height="28" rx="6" fill="#e8f3ec" stroke="#1f6f3f"/><text x="1070" y="43" font-size="11" font-weight="700" fill="#1f6f3f" text-anchor="middle">Organization and set-up</text>
+<rect x="1150" y="25" width="140" height="28" rx="6" fill="#e8eff7" stroke="#2f5c8a"/><text x="1220" y="43" font-size="11" font-weight="700" fill="#2f5c8a" text-anchor="middle">Users and access</text>
+<rect x="1300" y="25" width="140" height="28" rx="6" fill="#f8efe0" stroke="#8a5a16"/><text x="1370" y="43" font-size="11" font-weight="700" fill="#8a5a16" text-anchor="middle">Rice analysis</text>
+<rect x="1450" y="25" width="140" height="28" rx="6" fill="#f7e7e3" stroke="#8a3b2e"/><text x="1520" y="43" font-size="11" font-weight="700" fill="#8a3b2e" text-anchor="middle">Paraboil analysis</text>
+<rect x="1600" y="25" width="140" height="28" rx="6" fill="#eeeaf7" stroke="#5b4a8a"/><text x="1670" y="43" font-size="11" font-weight="700" fill="#5b4a8a" text-anchor="middle">Truck samples</text>
+<rect x="1750" y="25" width="140" height="28" rx="6" fill="#efefef" stroke="#555555"/><text x="1820" y="43" font-size="11" font-weight="700" fill="#555555" text-anchor="middle">History</text>
+<path d="M420,330.0 H375.0 V130.0 H360" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M410,330.0 L420,324.0 M410,330.0 L420,336.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M368,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M420,370.0 H380.0 V320.0 H360" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M410,370.0 L420,364.0 M410,370.0 L420,376.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M368,314.0 V326.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M40,380.0 H11 V130.0 H40" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M30,380.0 L40,374.0 M30,380.0 L40,386.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M32,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M800,150.0 H565.0 V320.0 H360" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M790,150.0 L800,144.0 M790,150.0 L800,156.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M368,314.0 V326.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M40,550.0 H16 V130.0 H40" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M30,550.0 L40,544.0 M30,550.0 L40,556.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M32,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M800,500.0 H570.0 V130.0 H360" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M790,500.0 L800,494.0 M790,500.0 L800,506.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M368,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M800,420.0 H771 V130.0 H800" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M790,420.0 L800,414.0 M790,420.0 L800,426.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M792,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M40,660.0 H21 V130.0 H40" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M30,660.0 L40,654.0 M30,660.0 L40,666.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M32,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M1180,150.0 H755.0 V320.0 H360" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M1170,150.0 L1180,144.0 M1170,150.0 L1180,156.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M368,314.0 V326.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M1180,500.0 H1151 V130.0 H1180" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M1170,500.0 L1180,494.0 M1170,500.0 L1180,506.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M1172,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M1180,520.0 H1135.0 V130.0 H1120" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M1170,520.0 L1180,514.0 M1170,520.0 L1180,526.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M1128,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M1180,790.0 H1156 V480.0 H1180" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M1170,790.0 L1180,784.0 M1170,790.0 L1180,796.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M1172,474.0 V486.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M1560,150.0 H945.0 V320.0 H360" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M1550,150.0 L1560,144.0 M1550,150.0 L1560,156.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M368,314.0 V326.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M1560,460.0 H1531 V130.0 H1560" fill="none" stroke="#1f4e8a" stroke-width="1.3"/>
+<path d="M1550,460.0 L1560,454.0 M1550,460.0 L1560,466.0" stroke="#1f4e8a" stroke-width="1.3" fill="none"/>
+<path d="M1552,124.0 V136.0" stroke="#1f4e8a" stroke-width="1.5"/>
+<path d="M1560,480.0 H1325.0 V130.0 H1120" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M1550,480.0 L1560,474.0 M1550,480.0 L1560,486.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M1128,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M1560,710.0 H1536 V130.0 H1560" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M1550,710.0 L1560,704.0 M1550,710.0 L1560,716.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M1552,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M1560,730.0 H1330.0 V130.0 H1120" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M1550,730.0 L1560,724.0 M1550,730.0 L1560,736.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M1128,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M800,610.0 H575.0 V130.0 H360" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M790,610.0 L800,604.0 M790,610.0 L800,616.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M368,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M800,630.0 H580.0 V320.0 H360" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M790,630.0 L800,624.0 M790,630.0 L800,636.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M368,314.0 V326.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<path d="M420,610.0 H391 V130.0 H420" fill="none" stroke="#1f4e8a" stroke-width="1.3"/>
+<path d="M410,610.0 L420,604.0 M410,610.0 L420,616.0" stroke="#1f4e8a" stroke-width="1.3" fill="none"/>
+<path d="M412,124.0 V136.0" stroke="#1f4e8a" stroke-width="1.5"/>
+<path d="M420,480.0 H396 V130.0 H420" fill="none" stroke="#1f4e8a" stroke-width="1.3"/>
+<path d="M410,480.0 L420,474.0 M410,480.0 L420,486.0" stroke="#1f4e8a" stroke-width="1.3" fill="none"/>
+<path d="M412,124.0 V136.0" stroke="#1f4e8a" stroke-width="1.5"/>
+<path d="M740,500.0 H760.0 V130.0 H800" fill="none" stroke="#7a7a7a" stroke-width="1.3"/>
+<path d="M750,500.0 L740,494.0 M750,500.0 L740,506.0" stroke="#7a7a7a" stroke-width="1.3" fill="none"/>
+<path d="M792,124.0 V136.0" stroke="#7a7a7a" stroke-width="1.5"/>
+<rect x="40" y="90" width="320" height="150" rx="6" fill="#e8f3ec" stroke="#1f6f3f" stroke-width="1.5"/>
+<path d="M40,120 V96 Q40,90 46,90 H354 Q360,90 360,96 V120 Z" fill="#1f6f3f"/>
+<text x="200.0" y="110" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">organizations</text>
+<text x="48" y="134" font-size="11" fill="#666">PK</text>
+<text x="92" y="134" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="352" y="134" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="40" y1="140" x2="360" y2="140" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="154" font-size="11" fill="#666">UK</text>
+<text x="92" y="154" font-size="11" fill="#222">name</text>
+<text x="352" y="154" font-size="10.5" fill="#777" text-anchor="end">varchar(100)</text>
+<line x1="40" y1="160" x2="360" y2="160" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="174" font-size="11" fill="#666"></text>
+<text x="92" y="174" font-size="11" fill="#222">active</text>
+<text x="352" y="174" font-size="10.5" fill="#777" text-anchor="end">boolean</text>
+<line x1="40" y1="180" x2="360" y2="180" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="194" font-size="11" fill="#666"></text>
+<text x="92" y="194" font-size="11" fill="#222">created_at</text>
+<text x="352" y="194" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="40" y1="200" x2="360" y2="200" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="214" font-size="11" fill="#666"></text>
+<text x="92" y="214" font-size="11" fill="#222">rice_day_times</text>
+<text x="352" y="214" font-size="10.5" fill="#777" text-anchor="end">varchar(120) ?</text>
+<line x1="40" y1="220" x2="360" y2="220" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="234" font-size="11" fill="#666"></text>
+<text x="92" y="234" font-size="11" fill="#222">rice_night_times</text>
+<text x="352" y="234" font-size="10.5" fill="#777" text-anchor="end">varchar(120) ?</text>
+<rect x="40" y="280" width="320" height="110" rx="6" fill="#e8f3ec" stroke="#1f6f3f" stroke-width="1.5"/>
+<path d="M40,310 V286 Q40,280 46,280 H354 Q360,280 360,286 V310 Z" fill="#1f6f3f"/>
+<text x="200.0" y="300" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">units</text>
+<text x="48" y="324" font-size="11" fill="#666">PK</text>
+<text x="92" y="324" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="352" y="324" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="40" y1="330" x2="360" y2="330" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="344" font-size="11" fill="#666">UK</text>
+<text x="92" y="344" font-size="11" fill="#222">name</text>
+<text x="352" y="344" font-size="10.5" fill="#777" text-anchor="end">varchar(50)</text>
+<line x1="40" y1="350" x2="360" y2="350" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="364" font-size="11" fill="#666"></text>
+<text x="92" y="364" font-size="11" fill="#222">active</text>
+<text x="352" y="364" font-size="10.5" fill="#777" text-anchor="end">boolean</text>
+<line x1="40" y1="370" x2="360" y2="370" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="384" font-size="11" fill="#666">FK,UK</text>
+<text x="92" y="384" font-size="11" fill="#1f4e8a">org_id</text>
+<text x="352" y="384" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<rect x="40" y="430" width="320" height="130" rx="6" fill="#e8f3ec" stroke="#1f6f3f" stroke-width="1.5"/>
+<path d="M40,460 V436 Q40,430 46,430 H354 Q360,430 360,436 V460 Z" fill="#1f6f3f"/>
+<text x="200.0" y="450" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">lookup_items</text>
+<text x="48" y="474" font-size="11" fill="#666">PK</text>
+<text x="92" y="474" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="352" y="474" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="40" y1="480" x2="360" y2="480" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="494" font-size="11" fill="#666">UK</text>
+<text x="92" y="494" font-size="11" fill="#222">kind</text>
+<text x="352" y="494" font-size="10.5" fill="#777" text-anchor="end">varchar(20)</text>
+<line x1="40" y1="500" x2="360" y2="500" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="514" font-size="11" fill="#666">UK</text>
+<text x="92" y="514" font-size="11" fill="#222">name</text>
+<text x="352" y="514" font-size="10.5" fill="#777" text-anchor="end">varchar(100)</text>
+<line x1="40" y1="520" x2="360" y2="520" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="534" font-size="11" fill="#666"></text>
+<text x="92" y="534" font-size="11" fill="#222">active</text>
+<text x="352" y="534" font-size="10.5" fill="#777" text-anchor="end">boolean</text>
+<line x1="40" y1="540" x2="360" y2="540" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="554" font-size="11" fill="#666">FK,UK</text>
+<text x="92" y="554" font-size="11" fill="#1f4e8a">org_id</text>
+<text x="352" y="554" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<rect x="40" y="600" width="320" height="150" rx="6" fill="#e8f3ec" stroke="#1f6f3f" stroke-width="1.5"/>
+<path d="M40,630 V606 Q40,600 46,600 H354 Q360,600 360,606 V630 Z" fill="#1f6f3f"/>
+<text x="200.0" y="620" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">param_sources</text>
+<text x="48" y="644" font-size="11" fill="#666">PK</text>
+<text x="92" y="644" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="352" y="644" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="40" y1="650" x2="360" y2="650" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="664" font-size="11" fill="#666">FK,UK</text>
+<text x="92" y="664" font-size="11" fill="#1f4e8a">org_id</text>
+<text x="352" y="664" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="40" y1="670" x2="360" y2="670" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="684" font-size="11" fill="#666">UK</text>
+<text x="92" y="684" font-size="11" fill="#222">parameter</text>
+<text x="352" y="684" font-size="10.5" fill="#777" text-anchor="end">varchar(30)</text>
+<line x1="40" y1="690" x2="360" y2="690" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="704" font-size="11" fill="#666">UK</text>
+<text x="92" y="704" font-size="11" fill="#222">name</text>
+<text x="352" y="704" font-size="10.5" fill="#777" text-anchor="end">varchar(50)</text>
+<line x1="40" y1="710" x2="360" y2="710" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="724" font-size="11" fill="#666"></text>
+<text x="92" y="724" font-size="11" fill="#222">sort_order</text>
+<text x="352" y="724" font-size="10.5" fill="#777" text-anchor="end">integer</text>
+<line x1="40" y1="730" x2="360" y2="730" stroke="#ffffff" stroke-width="1"/>
+<text x="48" y="744" font-size="11" fill="#666"></text>
+<text x="92" y="744" font-size="11" fill="#222">active</text>
+<text x="352" y="744" font-size="10.5" fill="#777" text-anchor="end">boolean</text>
+<rect x="420" y="90" width="320" height="310" rx="6" fill="#e8eff7" stroke="#2f5c8a" stroke-width="1.5"/>
+<path d="M420,120 V96 Q420,90 426,90 H734 Q740,90 740,96 V120 Z" fill="#2f5c8a"/>
+<text x="580.0" y="110" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">users</text>
+<text x="428" y="134" font-size="11" fill="#666">PK</text>
+<text x="472" y="134" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="732" y="134" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="420" y1="140" x2="740" y2="140" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="154" font-size="11" fill="#666">UK</text>
+<text x="472" y="154" font-size="11" fill="#222">username</text>
+<text x="732" y="154" font-size="10.5" fill="#777" text-anchor="end">varchar(50)</text>
+<line x1="420" y1="160" x2="740" y2="160" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="174" font-size="11" fill="#666"></text>
+<text x="472" y="174" font-size="11" fill="#222">password</text>
+<text x="732" y="174" font-size="10.5" fill="#777" text-anchor="end">varchar(100)</text>
+<line x1="420" y1="180" x2="740" y2="180" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="194" font-size="11" fill="#666"></text>
+<text x="472" y="194" font-size="11" fill="#222">full_name</text>
+<text x="732" y="194" font-size="10.5" fill="#777" text-anchor="end">varchar(100)</text>
+<line x1="420" y1="200" x2="740" y2="200" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="214" font-size="11" fill="#666"></text>
+<text x="472" y="214" font-size="11" fill="#222">role</text>
+<text x="732" y="214" font-size="10.5" fill="#777" text-anchor="end">varchar(20)</text>
+<line x1="420" y1="220" x2="740" y2="220" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="234" font-size="11" fill="#666"></text>
+<text x="472" y="234" font-size="11" fill="#222">active</text>
+<text x="732" y="234" font-size="10.5" fill="#777" text-anchor="end">boolean</text>
+<line x1="420" y1="240" x2="740" y2="240" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="254" font-size="11" fill="#666"></text>
+<text x="472" y="254" font-size="11" fill="#222">theme</text>
+<text x="732" y="254" font-size="10.5" fill="#777" text-anchor="end">varchar(20) ?</text>
+<line x1="420" y1="260" x2="740" y2="260" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="274" font-size="11" fill="#666"></text>
+<text x="472" y="274" font-size="11" fill="#222">language</text>
+<text x="732" y="274" font-size="10.5" fill="#777" text-anchor="end">varchar(5) ?</text>
+<line x1="420" y1="280" x2="740" y2="280" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="294" font-size="11" fill="#666"></text>
+<text x="472" y="294" font-size="11" fill="#222">password_changed_at</text>
+<text x="732" y="294" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="420" y1="300" x2="740" y2="300" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="314" font-size="11" fill="#666"></text>
+<text x="472" y="314" font-size="11" fill="#222">created_at</text>
+<text x="732" y="314" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="420" y1="320" x2="740" y2="320" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="334" font-size="11" fill="#666">FK</text>
+<text x="472" y="334" font-size="11" fill="#1f4e8a">org_id</text>
+<text x="732" y="334" font-size="10.5" fill="#777" text-anchor="end">bigint ?</text>
+<line x1="420" y1="340" x2="740" y2="340" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="354" font-size="11" fill="#666"></text>
+<text x="472" y="354" font-size="11" fill="#222">must_change_password</text>
+<text x="732" y="354" font-size="10.5" fill="#777" text-anchor="end">boolean</text>
+<line x1="420" y1="360" x2="740" y2="360" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="374" font-size="11" fill="#666">FK</text>
+<text x="472" y="374" font-size="11" fill="#1f4e8a">unit_id</text>
+<text x="732" y="374" font-size="10.5" fill="#777" text-anchor="end">bigint ?</text>
+<line x1="420" y1="380" x2="740" y2="380" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="394" font-size="11" fill="#666"></text>
+<text x="472" y="394" font-size="11" fill="#222">all_lines</text>
+<text x="732" y="394" font-size="10.5" fill="#777" text-anchor="end">boolean</text>
+<rect x="420" y="440" width="320" height="70" rx="6" fill="#e8eff7" stroke="#2f5c8a" stroke-width="1.5"/>
+<path d="M420,470 V446 Q420,440 426,440 H734 Q740,440 740,446 V470 Z" fill="#2f5c8a"/>
+<text x="580.0" y="460" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">user_lines</text>
+<text x="428" y="484" font-size="11" fill="#666">PK,FK</text>
+<text x="472" y="484" font-size="11" fill="#222" font-weight="700">user_id</text>
+<text x="732" y="484" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="420" y1="490" x2="740" y2="490" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="504" font-size="11" fill="#666">PK,FK</text>
+<text x="472" y="504" font-size="11" fill="#222" font-weight="700">line_id</text>
+<text x="732" y="504" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<rect x="420" y="550" width="320" height="190" rx="6" fill="#e8eff7" stroke="#2f5c8a" stroke-width="1.5"/>
+<path d="M420,580 V556 Q420,550 426,550 H734 Q740,550 740,556 V580 Z" fill="#2f5c8a"/>
+<text x="580.0" y="570" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">user_sessions</text>
+<text x="428" y="594" font-size="11" fill="#666">PK</text>
+<text x="472" y="594" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="732" y="594" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="420" y1="600" x2="740" y2="600" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="614" font-size="11" fill="#666">FK</text>
+<text x="472" y="614" font-size="11" fill="#1f4e8a">user_id</text>
+<text x="732" y="614" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="420" y1="620" x2="740" y2="620" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="634" font-size="11" fill="#666">UK</text>
+<text x="472" y="634" font-size="11" fill="#222">jti</text>
+<text x="732" y="634" font-size="10.5" fill="#777" text-anchor="end">varchar(64)</text>
+<line x1="420" y1="640" x2="740" y2="640" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="654" font-size="11" fill="#666"></text>
+<text x="472" y="654" font-size="11" fill="#222">started_at</text>
+<text x="732" y="654" font-size="10.5" fill="#777" text-anchor="end">timestamp</text>
+<line x1="420" y1="660" x2="740" y2="660" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="674" font-size="11" fill="#666"></text>
+<text x="472" y="674" font-size="11" fill="#222">last_seen_at</text>
+<text x="732" y="674" font-size="10.5" fill="#777" text-anchor="end">timestamp</text>
+<line x1="420" y1="680" x2="740" y2="680" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="694" font-size="11" fill="#666"></text>
+<text x="472" y="694" font-size="11" fill="#222">ended_at</text>
+<text x="732" y="694" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="420" y1="700" x2="740" y2="700" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="714" font-size="11" fill="#666"></text>
+<text x="472" y="714" font-size="11" fill="#222">end_reason</text>
+<text x="732" y="714" font-size="10.5" fill="#777" text-anchor="end">varchar(20) ?</text>
+<line x1="420" y1="720" x2="740" y2="720" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="734" font-size="11" fill="#666"></text>
+<text x="472" y="734" font-size="11" fill="#222">ip</text>
+<text x="732" y="734" font-size="10.5" fill="#777" text-anchor="end">varchar(45) ?</text>
+<rect x="420" y="780" width="320" height="150" rx="6" fill="#e8eff7" stroke="#2f5c8a" stroke-width="1.5"/>
+<path d="M420,810 V786 Q420,780 426,780 H734 Q740,780 740,786 V810 Z" fill="#2f5c8a"/>
+<text x="580.0" y="800" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">screen_rules</text>
+<text x="428" y="824" font-size="11" fill="#666">PK</text>
+<text x="472" y="824" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="732" y="824" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="420" y1="830" x2="740" y2="830" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="844" font-size="11" fill="#666">UK</text>
+<text x="472" y="844" font-size="11" fill="#222">subject</text>
+<text x="732" y="844" font-size="10.5" fill="#777" text-anchor="end">varchar(40)</text>
+<line x1="420" y1="850" x2="740" y2="850" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="864" font-size="11" fill="#666">UK</text>
+<text x="472" y="864" font-size="11" fill="#222">screen</text>
+<text x="732" y="864" font-size="10.5" fill="#777" text-anchor="end">varchar(30)</text>
+<line x1="420" y1="870" x2="740" y2="870" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="884" font-size="11" fill="#666"></text>
+<text x="472" y="884" font-size="11" fill="#222">enabled</text>
+<text x="732" y="884" font-size="10.5" fill="#777" text-anchor="end">boolean</text>
+<line x1="420" y1="890" x2="740" y2="890" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="904" font-size="11" fill="#666"></text>
+<text x="472" y="904" font-size="11" fill="#222">updated_by</text>
+<text x="732" y="904" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="420" y1="910" x2="740" y2="910" stroke="#ffffff" stroke-width="1"/>
+<text x="428" y="924" font-size="11" fill="#666"></text>
+<text x="472" y="924" font-size="11" fill="#222">updated_at</text>
+<text x="732" y="924" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<rect x="800" y="90" width="320" height="210" rx="6" fill="#e8f3ec" stroke="#1f6f3f" stroke-width="1.5"/>
+<path d="M800,120 V96 Q800,90 806,90 H1114 Q1120,90 1120,96 V120 Z" fill="#1f6f3f"/>
+<text x="960.0" y="110" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">process_lines</text>
+<text x="808" y="134" font-size="11" fill="#666">PK</text>
+<text x="852" y="134" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1112" y="134" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="800" y1="140" x2="1120" y2="140" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="154" font-size="11" fill="#666">FK,UK</text>
+<text x="852" y="154" font-size="11" fill="#1f4e8a">unit_id</text>
+<text x="1112" y="154" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="800" y1="160" x2="1120" y2="160" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="174" font-size="11" fill="#666">UK</text>
+<text x="852" y="174" font-size="11" fill="#222">code</text>
+<text x="1112" y="174" font-size="10.5" fill="#777" text-anchor="end">varchar(20)</text>
+<line x1="800" y1="180" x2="1120" y2="180" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="194" font-size="11" fill="#666"></text>
+<text x="852" y="194" font-size="11" fill="#222">line_type</text>
+<text x="1112" y="194" font-size="10.5" fill="#777" text-anchor="end">varchar(10)</text>
+<line x1="800" y1="200" x2="1120" y2="200" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="214" font-size="11" fill="#666"></text>
+<text x="852" y="214" font-size="11" fill="#222">process_label</text>
+<text x="1112" y="214" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="800" y1="220" x2="1120" y2="220" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="234" font-size="11" fill="#666"></text>
+<text x="852" y="234" font-size="11" fill="#222">default_variety</text>
+<text x="1112" y="234" font-size="10.5" fill="#777" text-anchor="end">varchar(30) ?</text>
+<line x1="800" y1="240" x2="1120" y2="240" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="254" font-size="11" fill="#666"></text>
+<text x="852" y="254" font-size="11" fill="#222">defect_label</text>
+<text x="1112" y="254" font-size="10.5" fill="#777" text-anchor="end">varchar(20) ?</text>
+<line x1="800" y1="260" x2="1120" y2="260" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="274" font-size="11" fill="#666"></text>
+<text x="852" y="274" font-size="11" fill="#222">sort_order</text>
+<text x="1112" y="274" font-size="10.5" fill="#777" text-anchor="end">integer</text>
+<line x1="800" y1="280" x2="1120" y2="280" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="294" font-size="11" fill="#666"></text>
+<text x="852" y="294" font-size="11" fill="#222">active</text>
+<text x="1112" y="294" font-size="10.5" fill="#777" text-anchor="end">boolean</text>
+<rect x="800" y="340" width="320" height="170" rx="6" fill="#e8f3ec" stroke="#1f6f3f" stroke-width="1.5"/>
+<path d="M800,370 V346 Q800,340 806,340 H1114 Q1120,340 1120,346 V370 Z" fill="#1f6f3f"/>
+<text x="960.0" y="360" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">quality_limits</text>
+<text x="808" y="384" font-size="11" fill="#666">PK</text>
+<text x="852" y="384" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1112" y="384" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="800" y1="390" x2="1120" y2="390" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="404" font-size="11" fill="#666"></text>
+<text x="852" y="404" font-size="11" fill="#222">report_type</text>
+<text x="1112" y="404" font-size="10.5" fill="#777" text-anchor="end">varchar(10)</text>
+<line x1="800" y1="410" x2="1120" y2="410" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="424" font-size="11" fill="#666">FK</text>
+<text x="852" y="424" font-size="11" fill="#1f4e8a">line_id</text>
+<text x="1112" y="424" font-size="10.5" fill="#777" text-anchor="end">bigint ?</text>
+<line x1="800" y1="430" x2="1120" y2="430" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="444" font-size="11" fill="#666"></text>
+<text x="852" y="444" font-size="11" fill="#222">parameter</text>
+<text x="1112" y="444" font-size="10.5" fill="#777" text-anchor="end">varchar(30)</text>
+<line x1="800" y1="450" x2="1120" y2="450" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="464" font-size="11" fill="#666"></text>
+<text x="852" y="464" font-size="11" fill="#222">min_value</text>
+<text x="1112" y="464" font-size="10.5" fill="#777" text-anchor="end">numeric(7,2) ?</text>
+<line x1="800" y1="470" x2="1120" y2="470" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="484" font-size="11" fill="#666"></text>
+<text x="852" y="484" font-size="11" fill="#222">max_value</text>
+<text x="1112" y="484" font-size="10.5" fill="#777" text-anchor="end">numeric(7,2) ?</text>
+<line x1="800" y1="490" x2="1120" y2="490" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="504" font-size="11" fill="#666">FK</text>
+<text x="852" y="504" font-size="11" fill="#1f4e8a">org_id</text>
+<text x="1112" y="504" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<rect x="800" y="550" width="320" height="310" rx="6" fill="#eeeaf7" stroke="#5b4a8a" stroke-width="1.5"/>
+<path d="M800,580 V556 Q800,550 806,550 H1114 Q1120,550 1120,556 V580 Z" fill="#5b4a8a"/>
+<text x="960.0" y="570" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">truck_samples</text>
+<text x="808" y="594" font-size="11" fill="#666">PK</text>
+<text x="852" y="594" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1112" y="594" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="800" y1="600" x2="1120" y2="600" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="614" font-size="11" fill="#666">FK</text>
+<text x="852" y="614" font-size="11" fill="#1f4e8a">org_id</text>
+<text x="1112" y="614" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="800" y1="620" x2="1120" y2="620" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="634" font-size="11" fill="#666">FK</text>
+<text x="852" y="634" font-size="11" fill="#1f4e8a">unit_id</text>
+<text x="1112" y="634" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="800" y1="640" x2="1120" y2="640" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="654" font-size="11" fill="#666"></text>
+<text x="852" y="654" font-size="11" fill="#222">sample_date</text>
+<text x="1112" y="654" font-size="10.5" fill="#777" text-anchor="end">date</text>
+<line x1="800" y1="660" x2="1120" y2="660" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="674" font-size="11" fill="#666"></text>
+<text x="852" y="674" font-size="11" fill="#222">truck_number</text>
+<text x="1112" y="674" font-size="10.5" fill="#777" text-anchor="end">varchar(20)</text>
+<line x1="800" y1="680" x2="1120" y2="680" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="694" font-size="11" fill="#666"></text>
+<text x="852" y="694" font-size="11" fill="#222">truck_key</text>
+<text x="1112" y="694" font-size="10.5" fill="#777" text-anchor="end">varchar(20)</text>
+<line x1="800" y1="700" x2="1120" y2="700" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="714" font-size="11" fill="#666"></text>
+<text x="852" y="714" font-size="11" fill="#222">repeat_no</text>
+<text x="1112" y="714" font-size="10.5" fill="#777" text-anchor="end">integer</text>
+<line x1="800" y1="720" x2="1120" y2="720" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="734" font-size="11" fill="#666"></text>
+<text x="852" y="734" font-size="11" fill="#222">collected_by</text>
+<text x="1112" y="734" font-size="10.5" fill="#777" text-anchor="end">varchar(50)</text>
+<line x1="800" y1="740" x2="1120" y2="740" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="754" font-size="11" fill="#666"></text>
+<text x="852" y="754" font-size="11" fill="#222">collected_by_name</text>
+<text x="1112" y="754" font-size="10.5" fill="#777" text-anchor="end">varchar(100)</text>
+<line x1="800" y1="760" x2="1120" y2="760" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="774" font-size="11" fill="#666"></text>
+<text x="852" y="774" font-size="11" fill="#222">collected_at</text>
+<text x="1112" y="774" font-size="10.5" fill="#777" text-anchor="end">timestamp</text>
+<line x1="800" y1="780" x2="1120" y2="780" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="794" font-size="11" fill="#666"></text>
+<text x="852" y="794" font-size="11" fill="#222">lab_submitted_by</text>
+<text x="1112" y="794" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="800" y1="800" x2="1120" y2="800" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="814" font-size="11" fill="#666"></text>
+<text x="852" y="814" font-size="11" fill="#222">lab_submitted_by_name</text>
+<text x="1112" y="814" font-size="10.5" fill="#777" text-anchor="end">varchar(100) ?</text>
+<line x1="800" y1="820" x2="1120" y2="820" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="834" font-size="11" fill="#666"></text>
+<text x="852" y="834" font-size="11" fill="#222">lab_submitted_at</text>
+<text x="1112" y="834" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="800" y1="840" x2="1120" y2="840" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="854" font-size="11" fill="#666"></text>
+<text x="852" y="854" font-size="11" fill="#222">version</text>
+<text x="1112" y="854" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<rect x="800" y="900" width="320" height="350" rx="6" fill="#efefef" stroke="#555555" stroke-width="1.5"/>
+<path d="M800,930 V906 Q800,900 806,900 H1114 Q1120,900 1120,906 V930 Z" fill="#555555"/>
+<text x="960.0" y="920" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">activity_log</text>
+<text x="808" y="944" font-size="11" fill="#666">PK</text>
+<text x="852" y="944" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1112" y="944" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="800" y1="950" x2="1120" y2="950" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="964" font-size="11" fill="#666"></text>
+<text x="852" y="964" font-size="11" fill="#222">at</text>
+<text x="1112" y="964" font-size="10.5" fill="#777" text-anchor="end">timestamp</text>
+<line x1="800" y1="970" x2="1120" y2="970" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="984" font-size="11" fill="#666"></text>
+<text x="852" y="984" font-size="11" fill="#222">actor_id</text>
+<text x="1112" y="984" font-size="10.5" fill="#777" text-anchor="end">bigint ?</text>
+<line x1="800" y1="990" x2="1120" y2="990" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1004" font-size="11" fill="#666"></text>
+<text x="852" y="1004" font-size="11" fill="#222">actor_username</text>
+<text x="1112" y="1004" font-size="10.5" fill="#777" text-anchor="end">varchar(50)</text>
+<line x1="800" y1="1010" x2="1120" y2="1010" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1024" font-size="11" fill="#666"></text>
+<text x="852" y="1024" font-size="11" fill="#222">actor_role</text>
+<text x="1112" y="1024" font-size="10.5" fill="#777" text-anchor="end">varchar(20)</text>
+<line x1="800" y1="1030" x2="1120" y2="1030" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1044" font-size="11" fill="#666"></text>
+<text x="852" y="1044" font-size="11" fill="#222">org_id</text>
+<text x="1112" y="1044" font-size="10.5" fill="#777" text-anchor="end">bigint ?</text>
+<line x1="800" y1="1050" x2="1120" y2="1050" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1064" font-size="11" fill="#666"></text>
+<text x="852" y="1064" font-size="11" fill="#222">action</text>
+<text x="1112" y="1064" font-size="10.5" fill="#777" text-anchor="end">varchar(30)</text>
+<line x1="800" y1="1070" x2="1120" y2="1070" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1084" font-size="11" fill="#666"></text>
+<text x="852" y="1084" font-size="11" fill="#222">target_type</text>
+<text x="1112" y="1084" font-size="10.5" fill="#777" text-anchor="end">varchar(20)</text>
+<line x1="800" y1="1090" x2="1120" y2="1090" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1104" font-size="11" fill="#666"></text>
+<text x="852" y="1104" font-size="11" fill="#222">target_id</text>
+<text x="1112" y="1104" font-size="10.5" fill="#777" text-anchor="end">bigint ?</text>
+<line x1="800" y1="1110" x2="1120" y2="1110" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1124" font-size="11" fill="#666"></text>
+<text x="852" y="1124" font-size="11" fill="#222">summary</text>
+<text x="1112" y="1124" font-size="10.5" fill="#777" text-anchor="end">varchar(300)</text>
+<line x1="800" y1="1130" x2="1120" y2="1130" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1144" font-size="11" fill="#666"></text>
+<text x="852" y="1144" font-size="11" fill="#222">before_json</text>
+<text x="1112" y="1144" font-size="10.5" fill="#777" text-anchor="end">text ?</text>
+<line x1="800" y1="1150" x2="1120" y2="1150" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1164" font-size="11" fill="#666"></text>
+<text x="852" y="1164" font-size="11" fill="#222">after_json</text>
+<text x="1112" y="1164" font-size="10.5" fill="#777" text-anchor="end">text ?</text>
+<line x1="800" y1="1170" x2="1120" y2="1170" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1184" font-size="11" fill="#666"></text>
+<text x="852" y="1184" font-size="11" fill="#222">ip</text>
+<text x="1112" y="1184" font-size="10.5" fill="#777" text-anchor="end">varchar(45) ?</text>
+<line x1="800" y1="1190" x2="1120" y2="1190" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1204" font-size="11" fill="#666"></text>
+<text x="852" y="1204" font-size="11" fill="#222">rolled_back_at</text>
+<text x="1112" y="1204" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="800" y1="1210" x2="1120" y2="1210" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1224" font-size="11" fill="#666"></text>
+<text x="852" y="1224" font-size="11" fill="#222">rolled_back_by</text>
+<text x="1112" y="1224" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="800" y1="1230" x2="1120" y2="1230" stroke="#ffffff" stroke-width="1"/>
+<text x="808" y="1244" font-size="11" fill="#666"></text>
+<text x="852" y="1244" font-size="11" fill="#222">rollback_of</text>
+<text x="1112" y="1244" font-size="10.5" fill="#777" text-anchor="end">bigint ?</text>
+<rect x="1180" y="90" width="320" height="310" rx="6" fill="#f8efe0" stroke="#8a5a16" stroke-width="1.5"/>
+<path d="M1180,120 V96 Q1180,90 1186,90 H1494 Q1500,90 1500,96 V120 Z" fill="#8a5a16"/>
+<text x="1340.0" y="110" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">rice_reports</text>
+<text x="1188" y="134" font-size="11" fill="#666">PK</text>
+<text x="1232" y="134" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1492" y="134" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1180" y1="140" x2="1500" y2="140" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="154" font-size="11" fill="#666">FK,UK</text>
+<text x="1232" y="154" font-size="11" fill="#1f4e8a">unit_id</text>
+<text x="1492" y="154" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1180" y1="160" x2="1500" y2="160" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="174" font-size="11" fill="#666">UK</text>
+<text x="1232" y="174" font-size="11" fill="#222">report_date</text>
+<text x="1492" y="174" font-size="10.5" fill="#777" text-anchor="end">date</text>
+<line x1="1180" y1="180" x2="1500" y2="180" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="194" font-size="11" fill="#666">UK</text>
+<text x="1232" y="194" font-size="11" fill="#222">shift</text>
+<text x="1492" y="194" font-size="10.5" fill="#777" text-anchor="end">varchar(10)</text>
+<line x1="1180" y1="200" x2="1500" y2="200" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="214" font-size="11" fill="#666"></text>
+<text x="1232" y="214" font-size="11" fill="#222">status</text>
+<text x="1492" y="214" font-size="10.5" fill="#777" text-anchor="end">varchar(12)</text>
+<line x1="1180" y1="220" x2="1500" y2="220" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="234" font-size="11" fill="#666"></text>
+<text x="1232" y="234" font-size="11" fill="#222">out_of_limit_count</text>
+<text x="1492" y="234" font-size="10.5" fill="#777" text-anchor="end">integer</text>
+<line x1="1180" y1="240" x2="1500" y2="240" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="254" font-size="11" fill="#666"></text>
+<text x="1232" y="254" font-size="11" fill="#222">created_by</text>
+<text x="1492" y="254" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1180" y1="260" x2="1500" y2="260" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="274" font-size="11" fill="#666"></text>
+<text x="1232" y="274" font-size="11" fill="#222">created_at</text>
+<text x="1492" y="274" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="1180" y1="280" x2="1500" y2="280" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="294" font-size="11" fill="#666"></text>
+<text x="1232" y="294" font-size="11" fill="#222">updated_by</text>
+<text x="1492" y="294" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1180" y1="300" x2="1500" y2="300" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="314" font-size="11" fill="#666"></text>
+<text x="1232" y="314" font-size="11" fill="#222">updated_at</text>
+<text x="1492" y="314" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="1180" y1="320" x2="1500" y2="320" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="334" font-size="11" fill="#666"></text>
+<text x="1232" y="334" font-size="11" fill="#222">submitted_by</text>
+<text x="1492" y="334" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1180" y1="340" x2="1500" y2="340" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="354" font-size="11" fill="#666"></text>
+<text x="1232" y="354" font-size="11" fill="#222">submitted_at</text>
+<text x="1492" y="354" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="1180" y1="360" x2="1500" y2="360" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="374" font-size="11" fill="#666"></text>
+<text x="1232" y="374" font-size="11" fill="#222">version</text>
+<text x="1492" y="374" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1180" y1="380" x2="1500" y2="380" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="394" font-size="11" fill="#666"></text>
+<text x="1232" y="394" font-size="11" fill="#222">skipped_times</text>
+<text x="1492" y="394" font-size="10.5" fill="#777" text-anchor="end">varchar(120) ?</text>
+<rect x="1180" y="440" width="320" height="250" rx="6" fill="#f8efe0" stroke="#8a5a16" stroke-width="1.5"/>
+<path d="M1180,470 V446 Q1180,440 1186,440 H1494 Q1500,440 1500,446 V470 Z" fill="#8a5a16"/>
+<text x="1340.0" y="460" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">rice_report_lines</text>
+<text x="1188" y="484" font-size="11" fill="#666">PK</text>
+<text x="1232" y="484" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1492" y="484" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1180" y1="490" x2="1500" y2="490" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="504" font-size="11" fill="#666">FK,UK</text>
+<text x="1232" y="504" font-size="11" fill="#1f4e8a">report_id</text>
+<text x="1492" y="504" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1180" y1="510" x2="1500" y2="510" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="524" font-size="11" fill="#666">FK,UK</text>
+<text x="1232" y="524" font-size="11" fill="#1f4e8a">line_id</text>
+<text x="1492" y="524" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1180" y1="530" x2="1500" y2="530" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="544" font-size="11" fill="#666"></text>
+<text x="1232" y="544" font-size="11" fill="#222">variety_label</text>
+<text x="1492" y="544" font-size="10.5" fill="#777" text-anchor="end">varchar(30) ?</text>
+<line x1="1180" y1="550" x2="1500" y2="550" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="564" font-size="11" fill="#666"></text>
+<text x="1232" y="564" font-size="11" fill="#222">yielding</text>
+<text x="1492" y="564" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="570" x2="1500" y2="570" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="584" font-size="11" fill="#666"></text>
+<text x="1232" y="584" font-size="11" fill="#222">status</text>
+<text x="1492" y="584" font-size="10.5" fill="#777" text-anchor="end">varchar(20)</text>
+<line x1="1180" y1="590" x2="1500" y2="590" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="604" font-size="11" fill="#666"></text>
+<text x="1232" y="604" font-size="11" fill="#222">submitted_by</text>
+<text x="1492" y="604" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1180" y1="610" x2="1500" y2="610" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="624" font-size="11" fill="#666"></text>
+<text x="1232" y="624" font-size="11" fill="#222">submitted_at</text>
+<text x="1492" y="624" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="1180" y1="630" x2="1500" y2="630" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="644" font-size="11" fill="#666"></text>
+<text x="1232" y="644" font-size="11" fill="#222">version</text>
+<text x="1492" y="644" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1180" y1="650" x2="1500" y2="650" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="664" font-size="11" fill="#666"></text>
+<text x="1232" y="664" font-size="11" fill="#222">updated_by</text>
+<text x="1492" y="664" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1180" y1="670" x2="1500" y2="670" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="684" font-size="11" fill="#666"></text>
+<text x="1232" y="684" font-size="11" fill="#222">updated_at</text>
+<text x="1492" y="684" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<rect x="1180" y="730" width="320" height="390" rx="6" fill="#f8efe0" stroke="#8a5a16" stroke-width="1.5"/>
+<path d="M1180,760 V736 Q1180,730 1186,730 H1494 Q1500,730 1500,736 V760 Z" fill="#8a5a16"/>
+<text x="1340.0" y="750" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">rice_readings</text>
+<text x="1188" y="774" font-size="11" fill="#666">PK</text>
+<text x="1232" y="774" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1492" y="774" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1180" y1="780" x2="1500" y2="780" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="794" font-size="11" fill="#666">FK,UK</text>
+<text x="1232" y="794" font-size="11" fill="#1f4e8a">report_line_id</text>
+<text x="1492" y="794" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1180" y1="800" x2="1500" y2="800" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="814" font-size="11" fill="#666">UK</text>
+<text x="1232" y="814" font-size="11" fill="#222">reading_time</text>
+<text x="1492" y="814" font-size="10.5" fill="#777" text-anchor="end">varchar(5)</text>
+<line x1="1180" y1="820" x2="1500" y2="820" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="834" font-size="11" fill="#666"></text>
+<text x="1232" y="834" font-size="11" fill="#222">brown_rice_broken</text>
+<text x="1492" y="834" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="840" x2="1500" y2="840" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="854" font-size="11" fill="#666"></text>
+<text x="1232" y="854" font-size="11" fill="#222">vta1_broken</text>
+<text x="1492" y="854" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="860" x2="1500" y2="860" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="874" font-size="11" fill="#666"></text>
+<text x="1232" y="874" font-size="11" fill="#222">vta2_broken</text>
+<text x="1492" y="874" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="880" x2="1500" y2="880" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="894" font-size="11" fill="#666"></text>
+<text x="1232" y="894" font-size="11" fill="#222">vta3_broken</text>
+<text x="1492" y="894" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="900" x2="1500" y2="900" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="914" font-size="11" fill="#666"></text>
+<text x="1232" y="914" font-size="11" fill="#222">silky1_broken</text>
+<text x="1492" y="914" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="920" x2="1500" y2="920" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="934" font-size="11" fill="#666"></text>
+<text x="1232" y="934" font-size="11" fill="#222">silky1_dd</text>
+<text x="1492" y="934" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="940" x2="1500" y2="940" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="954" font-size="11" fill="#666"></text>
+<text x="1232" y="954" font-size="11" fill="#222">silky2_broken</text>
+<text x="1492" y="954" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="960" x2="1500" y2="960" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="974" font-size="11" fill="#666"></text>
+<text x="1232" y="974" font-size="11" fill="#222">silky2_dd</text>
+<text x="1492" y="974" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="980" x2="1500" y2="980" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="994" font-size="11" fill="#666"></text>
+<text x="1232" y="994" font-size="11" fill="#222">final_broken</text>
+<text x="1492" y="994" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="1000" x2="1500" y2="1000" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="1014" font-size="11" fill="#666"></text>
+<text x="1232" y="1014" font-size="11" fill="#222">final_dd</text>
+<text x="1492" y="1014" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="1020" x2="1500" y2="1020" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="1034" font-size="11" fill="#666"></text>
+<text x="1232" y="1034" font-size="11" fill="#222">rejection_white</text>
+<text x="1492" y="1034" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="1040" x2="1500" y2="1040" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="1054" font-size="11" fill="#666"></text>
+<text x="1232" y="1054" font-size="11" fill="#222">rejection_paddy</text>
+<text x="1492" y="1054" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="1060" x2="1500" y2="1060" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="1074" font-size="11" fill="#666"></text>
+<text x="1232" y="1074" font-size="11" fill="#222">mc</text>
+<text x="1492" y="1074" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="1080" x2="1500" y2="1080" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="1094" font-size="11" fill="#666"></text>
+<text x="1232" y="1094" font-size="11" fill="#222">kett</text>
+<text x="1492" y="1094" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1180" y1="1100" x2="1500" y2="1100" stroke="#ffffff" stroke-width="1"/>
+<text x="1188" y="1114" font-size="11" fill="#666"></text>
+<text x="1232" y="1114" font-size="11" fill="#222">sources</text>
+<text x="1492" y="1114" font-size="10.5" fill="#777" text-anchor="end">text ?</text>
+<rect x="1560" y="90" width="320" height="270" rx="6" fill="#f7e7e3" stroke="#8a3b2e" stroke-width="1.5"/>
+<path d="M1560,120 V96 Q1560,90 1566,90 H1874 Q1880,90 1880,96 V120 Z" fill="#8a3b2e"/>
+<text x="1720.0" y="110" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">dryer_reports</text>
+<text x="1568" y="134" font-size="11" fill="#666">PK</text>
+<text x="1612" y="134" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1872" y="134" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1560" y1="140" x2="1880" y2="140" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="154" font-size="11" fill="#666">FK,UK</text>
+<text x="1612" y="154" font-size="11" fill="#1f4e8a">unit_id</text>
+<text x="1872" y="154" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1560" y1="160" x2="1880" y2="160" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="174" font-size="11" fill="#666">UK</text>
+<text x="1612" y="174" font-size="11" fill="#222">report_date</text>
+<text x="1872" y="174" font-size="10.5" fill="#777" text-anchor="end">date</text>
+<line x1="1560" y1="180" x2="1880" y2="180" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="194" font-size="11" fill="#666"></text>
+<text x="1612" y="194" font-size="11" fill="#222">status</text>
+<text x="1872" y="194" font-size="10.5" fill="#777" text-anchor="end">varchar(12)</text>
+<line x1="1560" y1="200" x2="1880" y2="200" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="214" font-size="11" fill="#666"></text>
+<text x="1612" y="214" font-size="11" fill="#222">out_of_limit_count</text>
+<text x="1872" y="214" font-size="10.5" fill="#777" text-anchor="end">integer</text>
+<line x1="1560" y1="220" x2="1880" y2="220" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="234" font-size="11" fill="#666"></text>
+<text x="1612" y="234" font-size="11" fill="#222">created_by</text>
+<text x="1872" y="234" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1560" y1="240" x2="1880" y2="240" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="254" font-size="11" fill="#666"></text>
+<text x="1612" y="254" font-size="11" fill="#222">created_at</text>
+<text x="1872" y="254" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="1560" y1="260" x2="1880" y2="260" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="274" font-size="11" fill="#666"></text>
+<text x="1612" y="274" font-size="11" fill="#222">updated_by</text>
+<text x="1872" y="274" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1560" y1="280" x2="1880" y2="280" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="294" font-size="11" fill="#666"></text>
+<text x="1612" y="294" font-size="11" fill="#222">updated_at</text>
+<text x="1872" y="294" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="1560" y1="300" x2="1880" y2="300" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="314" font-size="11" fill="#666"></text>
+<text x="1612" y="314" font-size="11" fill="#222">submitted_by</text>
+<text x="1872" y="314" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1560" y1="320" x2="1880" y2="320" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="334" font-size="11" fill="#666"></text>
+<text x="1612" y="334" font-size="11" fill="#222">submitted_at</text>
+<text x="1872" y="334" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="1560" y1="340" x2="1880" y2="340" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="354" font-size="11" fill="#666"></text>
+<text x="1612" y="354" font-size="11" fill="#222">version</text>
+<text x="1872" y="354" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<rect x="1560" y="400" width="320" height="210" rx="6" fill="#f7e7e3" stroke="#8a3b2e" stroke-width="1.5"/>
+<path d="M1560,430 V406 Q1560,400 1566,400 H1874 Q1880,400 1880,406 V430 Z" fill="#8a3b2e"/>
+<text x="1720.0" y="420" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">dryer_report_lines</text>
+<text x="1568" y="444" font-size="11" fill="#666">PK</text>
+<text x="1612" y="444" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1872" y="444" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1560" y1="450" x2="1880" y2="450" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="464" font-size="11" fill="#666">FK,UK</text>
+<text x="1612" y="464" font-size="11" fill="#1f4e8a">report_id</text>
+<text x="1872" y="464" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1560" y1="470" x2="1880" y2="470" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="484" font-size="11" fill="#666">FK,UK</text>
+<text x="1612" y="484" font-size="11" fill="#1f4e8a">line_id</text>
+<text x="1872" y="484" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1560" y1="490" x2="1880" y2="490" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="504" font-size="11" fill="#666"></text>
+<text x="1612" y="504" font-size="11" fill="#222">status</text>
+<text x="1872" y="504" font-size="10.5" fill="#777" text-anchor="end">varchar(20)</text>
+<line x1="1560" y1="510" x2="1880" y2="510" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="524" font-size="11" fill="#666"></text>
+<text x="1612" y="524" font-size="11" fill="#222">submitted_by</text>
+<text x="1872" y="524" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1560" y1="530" x2="1880" y2="530" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="544" font-size="11" fill="#666"></text>
+<text x="1612" y="544" font-size="11" fill="#222">submitted_at</text>
+<text x="1872" y="544" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<line x1="1560" y1="550" x2="1880" y2="550" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="564" font-size="11" fill="#666"></text>
+<text x="1612" y="564" font-size="11" fill="#222">version</text>
+<text x="1872" y="564" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1560" y1="570" x2="1880" y2="570" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="584" font-size="11" fill="#666"></text>
+<text x="1612" y="584" font-size="11" fill="#222">updated_by</text>
+<text x="1872" y="584" font-size="10.5" fill="#777" text-anchor="end">varchar(50) ?</text>
+<line x1="1560" y1="590" x2="1880" y2="590" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="604" font-size="11" fill="#666"></text>
+<text x="1612" y="604" font-size="11" fill="#222">updated_at</text>
+<text x="1872" y="604" font-size="10.5" fill="#777" text-anchor="end">timestamp ?</text>
+<rect x="1560" y="650" width="320" height="450" rx="6" fill="#f7e7e3" stroke="#8a3b2e" stroke-width="1.5"/>
+<path d="M1560,680 V656 Q1560,650 1566,650 H1874 Q1880,650 1880,656 V680 Z" fill="#8a3b2e"/>
+<text x="1720.0" y="670" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">dryer_readings</text>
+<text x="1568" y="694" font-size="11" fill="#666">PK</text>
+<text x="1612" y="694" font-size="11" fill="#222" font-weight="700">id</text>
+<text x="1872" y="694" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1560" y1="700" x2="1880" y2="700" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="714" font-size="11" fill="#666">FK</text>
+<text x="1612" y="714" font-size="11" fill="#1f4e8a">report_id</text>
+<text x="1872" y="714" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1560" y1="720" x2="1880" y2="720" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="734" font-size="11" fill="#666">FK</text>
+<text x="1612" y="734" font-size="11" fill="#1f4e8a">line_id</text>
+<text x="1872" y="734" font-size="10.5" fill="#777" text-anchor="end">bigint</text>
+<line x1="1560" y1="740" x2="1880" y2="740" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="754" font-size="11" fill="#666"></text>
+<text x="1612" y="754" font-size="11" fill="#222">s_no</text>
+<text x="1872" y="754" font-size="10.5" fill="#777" text-anchor="end">integer</text>
+<line x1="1560" y1="760" x2="1880" y2="760" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="774" font-size="11" fill="#666"></text>
+<text x="1612" y="774" font-size="11" fill="#222">reading_time</text>
+<text x="1872" y="774" font-size="10.5" fill="#777" text-anchor="end">varchar(5) ?</text>
+<line x1="1560" y1="780" x2="1880" y2="780" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="794" font-size="11" fill="#666"></text>
+<text x="1612" y="794" font-size="11" fill="#222">variety</text>
+<text x="1872" y="794" font-size="10.5" fill="#777" text-anchor="end">varchar(30) ?</text>
+<line x1="1560" y1="800" x2="1880" y2="800" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="814" font-size="11" fill="#666"></text>
+<text x="1612" y="814" font-size="11" fill="#222">mc</text>
+<text x="1872" y="814" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1560" y1="820" x2="1880" y2="820" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="834" font-size="11" fill="#666"></text>
+<text x="1612" y="834" font-size="11" fill="#222">batch_no</text>
+<text x="1872" y="834" font-size="10.5" fill="#777" text-anchor="end">varchar(20) ?</text>
+<line x1="1560" y1="840" x2="1880" y2="840" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="854" font-size="11" fill="#666"></text>
+<text x="1612" y="854" font-size="11" fill="#222">dryers_no</text>
+<text x="1872" y="854" font-size="10.5" fill="#777" text-anchor="end">varchar(20) ?</text>
+<line x1="1560" y1="860" x2="1880" y2="860" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="874" font-size="11" fill="#666"></text>
+<text x="1612" y="874" font-size="11" fill="#222">broken</text>
+<text x="1872" y="874" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1560" y1="880" x2="1880" y2="880" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="894" font-size="11" fill="#666"></text>
+<text x="1612" y="894" font-size="11" fill="#222">dd</text>
+<text x="1872" y="894" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1560" y1="900" x2="1880" y2="900" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="914" font-size="11" fill="#666"></text>
+<text x="1612" y="914" font-size="11" fill="#222">half_boiled</text>
+<text x="1872" y="914" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1560" y1="920" x2="1880" y2="920" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="934" font-size="11" fill="#666"></text>
+<text x="1612" y="934" font-size="11" fill="#222">over_boiled</text>
+<text x="1872" y="934" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1560" y1="940" x2="1880" y2="940" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="954" font-size="11" fill="#666"></text>
+<text x="1612" y="954" font-size="11" fill="#222">cracks</text>
+<text x="1872" y="954" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1560" y1="960" x2="1880" y2="960" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="974" font-size="11" fill="#666"></text>
+<text x="1612" y="974" font-size="11" fill="#222">batch_hours</text>
+<text x="1872" y="974" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1560" y1="980" x2="1880" y2="980" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="994" font-size="11" fill="#666"></text>
+<text x="1612" y="994" font-size="11" fill="#222">silo_no</text>
+<text x="1872" y="994" font-size="10.5" fill="#777" text-anchor="end">varchar(20) ?</text>
+<line x1="1560" y1="1000" x2="1880" y2="1000" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="1014" font-size="11" fill="#666"></text>
+<text x="1612" y="1014" font-size="11" fill="#222">operator_name</text>
+<text x="1872" y="1014" font-size="10.5" fill="#777" text-anchor="end">varchar(100) ?</text>
+<line x1="1560" y1="1020" x2="1880" y2="1020" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="1034" font-size="11" fill="#666"></text>
+<text x="1612" y="1034" font-size="11" fill="#222">qc_supervisor</text>
+<text x="1872" y="1034" font-size="10.5" fill="#777" text-anchor="end">varchar(100) ?</text>
+<line x1="1560" y1="1040" x2="1880" y2="1040" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="1054" font-size="11" fill="#666"></text>
+<text x="1612" y="1054" font-size="11" fill="#222">remarks</text>
+<text x="1872" y="1054" font-size="10.5" fill="#777" text-anchor="end">varchar(200) ?</text>
+<line x1="1560" y1="1060" x2="1880" y2="1060" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="1074" font-size="11" fill="#666"></text>
+<text x="1612" y="1074" font-size="11" fill="#222">adm</text>
+<text x="1872" y="1074" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+<line x1="1560" y1="1080" x2="1880" y2="1080" stroke="#ffffff" stroke-width="1"/>
+<text x="1568" y="1094" font-size="11" fill="#666"></text>
+<text x="1612" y="1094" font-size="11" fill="#222">shade</text>
+<text x="1872" y="1094" font-size="10.5" fill="#777" text-anchor="end">numeric(6,2) ?</text>
+</svg>

@@ -143,7 +143,7 @@ public class ReportSupport {
             return;
         }
         if (sent == null || sent != current) {
-            String when = updatedAt == null ? "" : " at " + updatedAt.toLocalTime().withSecond(0).withNano(0);
+            String when = updatedAt == null ? "" : " at " + com.pafpl.qc.config.AppTime.time12(updatedAt.toLocalTime());
             String who = updatedBy == null ? "someone else" : updatedBy;
             throw new ConflictException("This report was changed by " + who + when + " while you were working on it. "
                     + "Reload to see the latest version, then enter your change again.");

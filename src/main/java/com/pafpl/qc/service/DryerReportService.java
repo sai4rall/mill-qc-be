@@ -33,7 +33,10 @@ public class DryerReportService {
 
     private final ActivityLog activity;
 
-    public DryerReportService(DryerReportRepository reports, ReportSupport support, ActivityLog activity) {
+    private final PeopleService peopleService;
+
+    public DryerReportService(DryerReportRepository reports, ReportSupport support, ActivityLog activity, PeopleService peopleService) {
+        this.peopleService = peopleService;
         this.activity = activity;
         this.reports = reports;
         this.support = support;
@@ -114,6 +117,7 @@ public class DryerReportService {
             throw new ConflictException("This report has been deleted by someone else. Reload the page.");
 
         Map<Long, DryerReportLine> states = report.getLines().stream().collect(Collectors.toMap(DryerReportLine::getLineId, l -> l));
+        PeopleService.People crew = restore ? null : peopleService.of(request.unitId());
         Set<Long> seen = new HashSet<>();
         for (DryerSectionDto section : Optional.ofNullable(request.sections()).orElse(List.of())) {
             ProcessLine master = support.line(allLines, section.lineId(), request.unitId(), ReportType.DRYER);
@@ -139,8 +143,11 @@ public class DryerReportService {
                 row.setBatchNo(ReportSupport.clean(in.batchNo()));
                 row.setDryersNo(ReportSupport.clean(in.dryersNo()));
                 row.setSiloNo(ReportSupport.clean(in.siloNo()));
-                row.setOperatorName(ReportSupport.clean(in.operator()));
-                row.setQcSupervisor(ReportSupport.clean(in.qcSupervisor()));
+                // Operator and QC supervisor: people of this unit (names already on the line's batches may stay).
+                row.setOperatorName(restore ? ReportSupport.clean(in.operator())
+                        : PeopleService.pick(in.operator(), crew.operators(), keptNames(beforeRows, true), master.getCode() + " row " + serial + " operator"));
+                row.setQcSupervisor(restore ? ReportSupport.clean(in.qcSupervisor())
+                        : PeopleService.pick(in.qcSupervisor(), crew.supervisors(), keptNames(beforeRows, false), master.getCode() + " row " + serial + " QC supervisor"));
                 row.setRemarks(ReportSupport.clean(in.remarks()));
                 String where = master.getCode() + " row " + serial + " ";
                 for (DryerParam p : DryerParam.values()) p.write(row, ReportSupport.checkedValue(where + p.label(), values.get(p.key())));
@@ -345,7 +352,8 @@ public class DryerReportService {
         }
         return new DryerReportDto(r.getId(), r.getUnitId(), support.unitNames().get(r.getUnitId()), r.getReportDate(), status, out,
                 new Audit(r.getCreatedBy(), r.getCreatedAt(), r.getUpdatedBy(), r.getUpdatedAt(), submittedBy, submittedAt), sections,
-                r.getId() == null ? null : r.getVersion());
+                r.getId() == null ? null : r.getVersion(),
+                averages(byLine.values().stream().flatMap(List::stream).toList()));
     }
 
     private static DryerRowDto rowDto(DryerReading row) {
@@ -355,7 +363,8 @@ public class DryerReportService {
                 row.getSiloNo(), row.getOperatorName(), row.getQcSupervisor(), row.getRemarks(), values);
     }
 
-    /** Average of each averaged column over the rows (blank cells ignored; no key when the column is empty). */
+    /** Average of each averaged column over the rows (blank cells ignored; no key when the column is empty). Also used
+     *  over all lines' rows together, each batch counting once. */
     static Map<String, BigDecimal> averages(List<DryerReading> rows) {
         Map<String, BigDecimal> averages = new LinkedHashMap<>();
         for (DryerParam p : DryerParam.values()) {
@@ -364,5 +373,15 @@ public class DryerReportService {
             if (avg != null) averages.put(p.key(), avg);
         }
         return averages;
+    }
+
+    /** The operators ({@code operators}) or QC supervisors already named on a line's batches. */
+    private static Set<String> keptNames(List<DryerRowDto> rows, boolean operators) {
+        Set<String> out = new HashSet<>();
+        for (DryerRowDto r : rows) {
+            String n = operators ? r.operator() : r.qcSupervisor();
+            if (n != null) out.add(n);
+        }
+        return out;
     }
 }

@@ -9,11 +9,11 @@ import org.springframework.web.bind.annotation.*;
 
 /**
  * Lists kept by support for each client organization (the organization comes from X-Org-Id): units and their lines (rice mills, dryer lines), varieties and the
- * sample sources of the rice readings. SUPPORT and DEV_ADMIN only (SecurityConfig). Read through GET /api/masters.
+ * sample sources of the rice readings. SUPPORT and DEV_ADMIN; units, lines, varieties and sample sources also the organization's ADMIN (SecurityConfig). Read through GET /api/masters.
  */
 @RestController
 @RequestMapping("/api/catalog")
-@Tag(name = "Catalog (support)", description = "Units, lines, varieties and rice sample sources of an organization. SUPPORT and DEV_ADMIN only.")
+@Tag(name = "Catalog (support)", description = "Units, lines, varieties and rice sample sources of an organization. SUPPORT and DEV_ADMIN; all but processes also ADMIN.")
 public class CatalogController {
 
     private final MasterService masters;
@@ -42,6 +42,13 @@ public class CatalogController {
 
     @PutMapping("/varieties/{id}")
     public LookupDto updateVariety(@PathVariable Long id, @Valid @RequestBody VarietyRequest request) { return masters.saveVariety(id, request); }
+
+    @PostMapping("/processes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public LookupDto createProcess(@Valid @RequestBody ProcessRequest request) { return masters.saveProcess(null, request); }
+
+    @PutMapping("/processes/{id}")
+    public LookupDto updateProcess(@PathVariable Long id, @Valid @RequestBody ProcessRequest request) { return masters.saveProcess(id, request); }
 
     @PostMapping("/sources")
     @ResponseStatus(HttpStatus.CREATED)

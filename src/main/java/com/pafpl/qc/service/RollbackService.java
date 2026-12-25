@@ -124,6 +124,12 @@ public class RollbackService {
             case "LOOKUP" -> restoreLookup(e);
             case "SOURCE" -> restoreSource(e);
             case "LIMIT" -> restoreLimit(e);
+            case "RICE_TIMES" -> {
+                com.pafpl.qc.dto.MasterDtos.RiceTimesRequest before = activity.read(e.getBeforeJson(), com.pafpl.qc.dto.MasterDtos.RiceTimesRequest.class);
+                com.pafpl.qc.dto.MasterDtos.RiceTimesRequest after = activity.read(e.getAfterJson(), com.pafpl.qc.dto.MasterDtos.RiceTimesRequest.class);
+                masters.saveRiceTimes(before);
+                yield new Object[]{before, after, "Put the rice reading times back as they were"};
+            }
             case "ORG" -> restoreOrg(e);
             case "SCREEN_RULE" -> {
                 com.pafpl.qc.dto.AccessDtos.RuleSnap before = activity.read(e.getBeforeJson(), com.pafpl.qc.dto.AccessDtos.RuleSnap.class);
