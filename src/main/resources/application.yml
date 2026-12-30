@@ -1,4 +1,7 @@
 spring:
+  # Service name in metrics, logs (Kibana service.name) and /actuator/version.
+  application:
+    name: qc-backend
   datasource:
     # PostgreSQL. Local development: database qc_db, user qc / qc (see README). Set DB_URL / DB_USERNAME / DB_PASSWORD elsewhere.
     url: ${DB_URL:jdbc:postgresql://localhost:5432/qc_db}
@@ -67,14 +70,14 @@ app:
     # Starter accounts must choose their own password at the first sign-in.
     require-password-change: ${SEED_REQUIRE_PASSWORD_CHANGE:true}
 
-# Actuator: only health, info and prometheus are exposed, all without signing in (nginx passes only /api to the
-# backend, so they are reachable from the server, Kubernetes and Prometheus, not from the website). Everything else
-# stays off.
+# Actuator: health, info, version, metrics and prometheus are exposed, all read-only and without signing in (nginx
+# passes only /api to the backend, so they are reachable from the server, Kubernetes and Prometheus, not from the
+# website). Everything else (env, beans, loggers, heapdump …) stays off.
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        include: health,info,version,metrics,prometheus
   endpoint:
     health:
       show-details: never
@@ -89,7 +92,9 @@ management:
     env:
       enabled: true
   # /actuator/prometheus: incoming requests (http_server_requests_seconds by method, path, status), JVM memory, GC,
-  # threads and classes, CPU and uptime, the database pool (hikaricp_*) and Tomcat (tomcat_*).
+  # threads and classes, CPU and uptime, the database pool (hikaricp_*), Tomcat (tomcat_*), the host (system_cpu_*,
+# disk_*), log lines by level (logback_events_total) and our own qc_errors_total (every 4xx/5xx the API answers,
+# by status, exception and route; monitoring/ErrorMetrics).
   metrics:
     tags:
       application: qc-backend
@@ -108,3 +113,13 @@ info:
 logging:
   level:
     com.pafpl.qc: ${LOG_LEVEL:INFO}
+  # Also to a file when QC_LOG_FILE is set (Kubernetes: /var/log/qc/qc-backend/<pod>.log on the node's disk). Rolled
+  # daily and at LOG_MAX_FILE_SIZE, old files gzipped, kept LOG_MAX_HISTORY days and at most LOG_TOTAL_SIZE_CAP.
+  # The prod profile writes both console and file as JSON (application-prod.yml).
+  file:
+    name: ${QC_LOG_FILE:}
+  logback:
+    rollingpolicy:
+      max-file-size: ${LOG_MAX_FILE_SIZE:50MB}
+      max-history: ${LOG_MAX_HISTORY:30}
+      total-size-cap: ${LOG_TOTAL_SIZE_CAP:2GB}

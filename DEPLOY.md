@@ -1,19 +1,20 @@
 # Deploying with Jenkins to Kubernetes
 
-One Ubuntu EC2 machine runs Jenkins, Docker, a Docker registry and Kubernetes. Two Jenkins jobs, one per repository:
+One Ubuntu machine (production: **192.168.0.247**, single-node Kubernetes) runs Jenkins, Docker, a Docker registry and Kubernetes. Two Jenkins jobs, one per repository:
 
 | Job | Repository | Builds | Deploys (namespace `mill-qc`) |
 |---|---|---|---|
-| `mill-qc-backend` | https://github.com/sai4rall/mill-qc-be.git | image `mill-qc-backend` | namespace, config, backend (uses an existing PostgreSQL) |
-| `mill-qc-web` | https://github.com/sai4rall/mill-qc.git | image `mill-qc-web` (nginx + built app) | web, open on port **30088** |
+| `mill-qc-backend` | https://github.com/sai4rall/mill-qc-be.git | image `qc-backend` | namespace, config, log volume, Deployment + Service `qc-backend` (uses an existing PostgreSQL) |
+| `mill-qc-web` | https://github.com/sai4rall/mill-qc.git | image `qc-ui` (nginx + built app) | log volume, Deployment + Service `qc-ui`, open on port **30088** |
 
 Each job: tests (inside Docker containers, so Java, Maven and Node are not needed on the machine) → builds the image →
-pushes it to the registry as `<build number>-<commit>` → applies the manifests (`k8s/`) → waits until the new version
+pushes it to the registry as `<version>-<build number>-<commit>` (e.g. `qc-backend:1.0.0-42-abc1234`) and as
+`<version>` (`qc-backend:1.0.0`, moved to the newest build of that version) → applies the manifests (`k8s/`) → waits until the new version
 is running. If the new version does not start, the old one keeps running and the job fails and undoes the change.
 
 Passwords are never in git: they live in a Kubernetes Secret you create once (step 4).
 
-Run every command below on the EC2 machine (`ssh ubuntu@<server>`).
+Run every command below on that machine (`ssh <user>@192.168.0.247`).
 
 ## 1. Check what is installed
 
@@ -70,7 +71,7 @@ kubectl run pull-test --rm -it --restart=Never --image=localhost:5000/mill-qc-ba
 The pipeline does **not** deploy a database. The backend connects to an existing PostgreSQL 17 (on this server,
 another machine or RDS). Prepare it first: an empty database (e.g. `qc_db`) and a user that owns it; the backend
 creates every table itself at the first start. It must accept connections from the pods: use the server's private
-IP in the address, never `localhost` (inside a pod that is the pod itself); for a PostgreSQL on this EC2 machine set
+IP in the address, never `localhost` (inside a pod that is the pod itself); for a PostgreSQL on this machine set
 `listen_addresses` in `postgresql.conf` and allow the pod network in `pg_hba.conf`.
 
 All passwords live in one Kubernetes Secret, `qc-secrets`, in namespace `mill-qc`. Never in git, never in Jenkins.
@@ -129,28 +130,30 @@ and commit it.
    which can take a minute or two).
 2. Run **mill-qc-web**. The two jobs do not depend on each other: the web app can also be deployed first or alone.
    Its pages then load, and anything that needs the server (signing in) fails until the backend is running.
-3. In the EC2 **security group**, allow inbound TCP **30088** (only from the addresses that should reach the app).
-   The backend is also a NodePort, **30002** (API and `/actuator/health`, `/info`, `/prometheus`, e.g. for an
-   outside Prometheus): open it only to the addresses that need it, or not at all.
+3. In the server's firewall, allow inbound TCP **30088** (only from the addresses that should reach the app).
+   The backend is also a NodePort, **30002** (API and the actuator endpoints below, e.g. for an outside
+   Prometheus): open it only to the addresses that need it, or not at all.
 4. Open `http://<server>:30088` and sign in as `devadmin` with the password from step 4.
 
 ```bash
 kubectl -n mill-qc get pods,svc            # everything Running
-kubectl -n mill-qc logs deploy/backend     # backend log
+kubectl -n mill-qc logs deploy/qc-backend  # backend log
 ```
 
-From then on every push to `main` is built and deployed within about 5 minutes. For immediate builds, add a GitHub
-webhook (repository → Settings → Webhooks → `http://<jenkins>:8080/github-webhook/`, needs the *GitHub* plugin and
-Jenkins reachable from the internet), then the `pollSCM` lines in the Jenkinsfiles can go.
+Builds are started by hand: open the job in Jenkins and click **Build with Parameters**. Each build pulls the
+latest `main` from GitHub. There is no automatic trigger, because the server has only an internal IP (GitHub
+cannot reach it for webhooks).
 
 ## Day to day
 
 | Task | Command |
 |---|---|
 | What is running | `kubectl -n mill-qc get pods -o wide` |
-| Versions deployed | `kubectl -n mill-qc rollout history deploy/backend` (same for `deploy/web`) |
-| Go back one version | `kubectl -n mill-qc rollout undo deploy/backend` |
-| Backend log | `kubectl -n mill-qc logs deploy/backend --tail=200 -f` |
+| Which version runs | `kubectl -n mill-qc get pods -L app.kubernetes.io/version` · `curl http://<server>:30002/actuator/version` · `http://<server>:30088/version.json` · bottom of the app's menu |
+| Versions deployed | `kubectl -n mill-qc rollout history deploy/qc-backend` (same for `deploy/qc-ui`) |
+| Go back one version | `kubectl -n mill-qc rollout undo deploy/qc-backend` |
+| Backend log | `kubectl -n mill-qc logs deploy/qc-backend --tail=200 -f`, or the files in `/var/log/mill-qc/qc-backend/` on the server |
+| Release a new version | raise `<version>` in pom.xml (backend) / `"version"` in package.json (frontend), push, run the job |
 | Change a setting | edit `k8s/config.yaml`, push, let the backend job run |
 
 Back up the database where it runs (`pg_dump`, or RDS snapshots); it is not part of the cluster.
@@ -174,5 +177,51 @@ Back up the database where it runs (`pg_dump`, or RDS snapshots); it is not part
 - HTTPS is not set up yet (passwords cross the network unencrypted). Put a load balancer with a certificate in front
   of port 30088, or add an Ingress controller with cert-manager, before real use.
 - The `kubeconfig` credential is the cluster admin's. For less access, create a service account limited to the
-  `mill-qc` namespace and use its kubeconfig instead (then create the namespace by hand, and remove the
-  `kubectl apply -f k8s/namespace.yaml` line from the backend Jenkinsfile).
+  `mill-qc` namespace and use its kubeconfig instead (then create the namespace and the two PersistentVolumes —
+  cluster-wide objects — by hand, and remove those `kubectl apply` lines from the Jenkinsfiles).
+- Renamed on 30 Dec 2026: Deployments/Services `backend` → `qc-backend`, `web` → `qc-ui`, ConfigMap `web-config` →
+  `qc-ui-config`, images `mill-qc-backend` → `qc-backend`, `mill-qc-web` → `qc-ui`. The first build of each job after
+  that deletes the old objects (the app is away for a minute or two, once); the Jenkins job names stay.
+
+## Monitoring and versions
+
+The backend's actuator endpoints are read-only and open without signing in on port 30002 (and inside the cluster on
+`qc-backend:3002`); the website (30088) does not pass them on.
+
+| Endpoint | |
+|---|---|
+| `/actuator/health`, `/health/liveness`, `/health/readiness` | `UP`/`DOWN` (readiness includes the database); used by the Kubernetes probes |
+| `/actuator/version` | `{application, version, build, commit, image, builtAt, java}` — which backend build is running |
+| `/actuator/info` | version from pom.xml and build info |
+| `/actuator/metrics`, `/actuator/metrics/<name>` | every metric by name, e.g. `/actuator/metrics/qc.errors?tag=status:500` |
+| `/actuator/prometheus` | everything for Prometheus (pods carry the `prometheus.io/*` annotations) |
+
+Metrics: HTTP requests with response-time histograms, JVM (memory, GC, threads, classes), process and host CPU, disk,
+uptime, database pool (`hikaricp_*`), Tomcat, log lines per level (`logback_events_total`) and our own
+**`qc_errors_total`**: every error the API answers, tagged `status`, `outcome` (CLIENT_ERROR / SERVER_ERROR),
+`exception` (exception class, or for refused sign-ins/sessions a reason such as `SessionExpired`, `NotSignedIn`,
+`ScreenSwitchedOff`), `method` and `uri` (the route, e.g. `/api/rice-reports/{id}`). Alert e.g. on
+`increase(qc_errors_total{outcome="SERVER_ERROR"}[5m]) > 0`.
+
+The frontend's version is in `/version.json`, at the bottom of the menu (`v1.0.0 · 42 · abc1234`) and in every
+access-log line (`service.version`).
+
+## Logs (JSON, on the server's disk, for Kibana)
+
+| | Files on 192.168.0.247 | Content |
+|---|---|---|
+| Backend | `/var/log/mill-qc/qc-backend/<pod>.log` (+ rolled `*.gz`) | Spring Boot log, Elastic Common Schema (ECS) JSON: `@timestamp`, `log.level`, `log.logger`, `message`, `error.type/message/stack_trace`, `service.name/version/environment/node.name`, `requestId`, `userName`, `orgId` |
+| Web | `/var/log/mill-qc/qc-ui/<pod>-access-<day>.log` | nginx access log, ECS-style JSON: `http.request.id/method`, `http.response.status_code`, `url.original`, `client.ip`, `user_agent.original`, `nginx.request_time`, `nginx.upstream.*` |
+
+- The same JSON also goes to stdout (`kubectl logs`). One JSON object per line; Filebeat can read the files with the
+  `filestream` input and the `ndjson` parser (`/var/log/mill-qc/*/*.log`), no ingest pipeline needed.
+- One request can be followed from the web log to the backend log: nginx's `http.request.id` = the backend's
+  `requestId` (sent as `X-Request-Id`, also returned to the browser).
+- Each pod writes its own file. The backend rolls daily and at 50 MB, keeps 30 days and at most 2 GB
+  (`LOG_MAX_FILE_SIZE`, `LOG_MAX_HISTORY`, `LOG_TOTAL_SIZE_CAP`); nginx starts a new file each day. The CronJobs
+  `qc-backend-log-cleanup` and `qc-ui-log-cleanup` delete files older than 30 days every night.
+- Stored through PersistentVolumes `qc-backend-logs` / `qc-ui-logs` (hostPath, `Retain`: files stay when the app is
+  removed). They point at the node the pods run on — fine on this single-node cluster; with more nodes, pin the pods
+  to one node or move the volumes to network storage.
+- 4xx answers are logged as one INFO line (401 and 404 at DEBUG) with the message the user saw, never the rejected
+  input; 5xx are logged at ERROR with the stack trace. Raise detail with `LOG_LEVEL=DEBUG` in `k8s/config.yaml`.

@@ -2,6 +2,7 @@ package com.pafpl.qc.security;
 
 import com.pafpl.qc.domain.Enums.Role;
 import com.pafpl.qc.domain.Screen;
+import com.pafpl.qc.monitoring.ErrorMetrics;
 import com.pafpl.qc.service.ScreenAccessService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -23,9 +24,11 @@ import java.util.Set;
 public class ScreenGuard implements HandlerInterceptor, WebMvcConfigurer {
 
     private final ScreenAccessService access;
+    private final ErrorMetrics errors;
 
-    public ScreenGuard(ScreenAccessService access) {
+    public ScreenGuard(ScreenAccessService access, ErrorMetrics errors) {
         this.access = access;
+        this.errors = errors;
     }
 
     @Override
@@ -41,6 +44,7 @@ public class ScreenGuard implements HandlerInterceptor, WebMvcConfigurer {
         if (needed.isEmpty()) return true;
         Set<Screen> allowed = access.allowed(p.getId(), p.getRole());
         if (needed.stream().anyMatch(allowed::contains)) return true;
+        errors.record(request, 403, "ScreenSwitchedOff", "Screen switched off for this account");
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setContentType("application/json");
         response.getWriter().write("{\"error\":\"This screen has been switched off for your account. Ask your dev admin.\"}");

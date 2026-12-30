@@ -1,0 +1,73 @@
+# Backend log files on the node's own disk: /var/log/mill-qc/qc-backend/<pod name>.log (+ rolled .gz files), JSON in
+# Elastic Common Schema, one object per line — point Filebeat at /var/log/mill-qc/qc-backend/*.log for Kibana.
+# The app rolls its own file (daily and at 50 MB, kept 30 days, at most 2 GB: LOG_* in application.yml); the CronJob
+# below removes files of pods that no longer exist once they are older than 30 days.
+#
+# hostPath = the disk of the node the pod runs on. On a single-node cluster (192.168.0.247) that is that machine.
+# With several nodes, pin the backend to one node (nodeSelector in backend.yaml) or use network storage instead.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: qc-backend-logs
+  labels:
+    app.kubernetes.io/part-of: mill-qc
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes: ["ReadWriteOnce"]
+  # Keep the files when the claim is deleted.
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: mill-qc
+    name: qc-backend-logs
+  hostPath:
+    path: /var/log/mill-qc/qc-backend
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: qc-backend-logs
+  namespace: mill-qc
+spec:
+  accessModes: ["ReadWriteOnce"]
+  # "" = this exact volume, never the cluster's default storage class.
+  storageClassName: ""
+  volumeName: qc-backend-logs
+  resources:
+    requests:
+      storage: 5Gi
+---
+# Every night: delete log files older than 30 days (files left by pods replaced at earlier deployments).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: qc-backend-log-cleanup
+  namespace: mill-qc
+spec:
+  schedule: "30 2 * * *"
+  timeZone: "Asia/Kolkata"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: cleanup
+              image: busybox:1.36
+              command: ["sh", "-c", "find /var/log/qc -type f -mtime +30 -print -delete"]
+              securityContext:
+                runAsUser: 10001
+                runAsGroup: 10001
+                allowPrivilegeEscalation: false
+              volumeMounts:
+                - name: logs
+                  mountPath: /var/log/qc
+          volumes:
+            - name: logs
+              persistentVolumeClaim:
+                claimName: qc-backend-logs

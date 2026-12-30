@@ -1226,6 +1226,28 @@ class QualityReportsIntegrationTest {
         assertThat(info.get("build").get("version").asText()).isEqualTo(version);
         assertThat(info.get("build").get("artifact").asText()).isEqualTo("qc-backend");
 
+        // GET /actuator/version: the backend version (pom.xml) and how it was built (unknown outside Jenkins).
+        JsonNode v = call(get("/actuator/version"), null, null, 200);
+        assertThat(v.get("application").asText()).isEqualTo("qc-backend");
+        assertThat(v.get("version").asText()).isEqualTo(version);
+        assertThat(v.get("build").asText()).isEqualTo("unknown");
+        assertThat(v.has("commit") && v.has("image") && v.has("builtAt") && v.has("java")).isTrue();
+
+        // Errors are counted (qc_errors_total) by status, exception and route; a refused request is one.
+        String token = login("devadmin", "TestDevAdmin1");
+        call(get("/api/rice-reports/999999"), token, null, 404);
+        call(get("/api/auth/me"), null, null, 401);
+        JsonNode names = call(get("/actuator/metrics"), null, null, 200).get("names");
+        assertThat(names.toString()).contains("\"qc.errors\"", "\"jvm.memory.used\"", "\"system.cpu.usage\"");
+        JsonNode notFound = call(get("/actuator/metrics/qc.errors?tag=status:404&tag=exception:ResourceNotFoundException"), null, null, 200);
+        assertThat(notFound.get("measurements").get(0).get("value").asDouble()).isGreaterThanOrEqualTo(1);
+
+        // Every answer carries a request id (also on each log line); a sensible one from nginx is kept.
+        String rid = mvc.perform(get("/actuator/health")).andReturn().getResponse().getHeader("X-Request-Id");
+        assertThat(rid).isNotBlank();
+        assertThat(mvc.perform(get("/actuator/health").header("X-Request-Id", "abcdef0123456789"))
+                .andReturn().getResponse().getHeader("X-Request-Id")).isEqualTo("abcdef0123456789");
+
         // Prometheus metrics, open without signing in: incoming requests, JVM, process, database pool, Tomcat.
         String metrics = mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("text/plain")).andReturn().getResponse().getContentAsString();
@@ -1233,7 +1255,8 @@ class QualityReportsIntegrationTest {
                 "http_server_requests_seconds_count{", "http_server_requests_seconds_bucket{", "uri=\"/actuator/info\"",
                 "jvm_memory_used_bytes{", "jvm_gc_", "jvm_threads_live_threads{", "jvm_classes_loaded_classes{",
                 "process_cpu_usage{", "process_uptime_seconds{", "hikaricp_connections_active{",
-                "application=\"qc-backend\"");
+                "application=\"qc-backend\"", "system_cpu_usage{", "disk_free_bytes{", "logback_events_total{",
+                "qc_errors_total{", "exception=\"NotSignedIn\"", "status=\"401\"");
 
         // Nothing else of the actuator is exposed, signed in or not.
         call(get("/actuator/env"), null, null, 401);

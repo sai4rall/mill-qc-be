@@ -2,6 +2,7 @@ package com.pafpl.qc.config;
 
 import com.pafpl.qc.security.JwtAuthFilter;
 import com.pafpl.qc.security.UserDetailsServiceImpl;
+import com.pafpl.qc.monitoring.ErrorMetrics;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -40,11 +41,13 @@ public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
     private final UserDetailsServiceImpl userDetailsService;
+    private final ErrorMetrics errors;
 
     @Value("${app.cors.allowed-origins:http://localhost:5174}")
     private String allowedOrigins;
 
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter, UserDetailsServiceImpl userDetailsService) {
+    public SecurityConfig(JwtAuthFilter jwtAuthFilter, UserDetailsServiceImpl userDetailsService, ErrorMetrics errors) {
+        this.errors = errors;
         this.jwtAuthFilter = jwtAuthFilter;
         this.userDetailsService = userDetailsService;
     }
@@ -58,14 +61,21 @@ public class SecurityConfig {
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             // Not signed in -> 401 (the UI then shows the sign-in page); signed in but not allowed -> 403.
             .exceptionHandling(ex -> ex
-                .authenticationEntryPoint((req, res, e) -> json(res, 401, "Please sign in to continue"))
-                .accessDeniedHandler((req, res, e) -> json(res, 403, "You do not have permission to do this")))
+                .authenticationEntryPoint((req, res, e) -> {
+                    errors.record(req, 401, "NotSignedIn", "Please sign in to continue");
+                    json(res, 401, "Please sign in to continue");
+                })
+                .accessDeniedHandler((req, res, e) -> {
+                    errors.record(req, 403, "AccessDenied", "Role not allowed");
+                    json(res, 403, "You do not have permission to do this");
+                }))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/login").permitAll()
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                 // Health (incl. liveness/readiness), version and Prometheus metrics, for probes and monitoring; no other
                 // actuator endpoint is exposed. Not public: nginx passes only /api to the backend.
-                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/version",
+                        "/actuator/prometheus", "/actuator/metrics", "/actuator/metrics/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/dev/orgs").hasAnyRole("DEV_ADMIN", "SUPPORT")
                 .requestMatchers("/api/dev/**").hasRole("DEV_ADMIN")
                 // Units, lines, varieties and sample sources: also the organization's own admins (Settings, since 25 Dec 2026). Processes: support only.

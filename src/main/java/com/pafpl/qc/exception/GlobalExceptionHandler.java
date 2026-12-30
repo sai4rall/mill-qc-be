@@ -1,5 +1,6 @@
 package com.pafpl.qc.exception;
 
+import com.pafpl.qc.monitoring.ErrorMetrics;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -15,51 +16,66 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * The one place where exceptions become answers: every handler goes through {@link #respond}, which counts the error
+ * (metric qc_errors_total) and logs it (5xx with the stack trace, 4xx as one line).
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private final ErrorMetrics errors;
+
+    public GlobalExceptionHandler(ErrorMetrics errors) {
+        this.errors = errors;
+    }
+
+    private <T> ResponseEntity<T> respond(HttpStatus status, Throwable ex, T body) {
+        Object shown = body instanceof Map<?, ?> m ? m.get("error") : null;
+        errors.record(status.value(), ex, shown == null ? null : shown.toString());
+        return ResponseEntity.status(status).body(body);
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<Map<String, String>> handleNotFound(ResourceNotFoundException ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", ex.getMessage()));
+        return respond(HttpStatus.NOT_FOUND, ex, Map.of("error", ex.getMessage()));
     }
 
     @ExceptionHandler(BadCredentialsException.class)
     public ResponseEntity<Map<String, String>> handleBadCredentials(BadCredentialsException ex) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Invalid username or password"));
+        return respond(HttpStatus.UNAUTHORIZED, ex, Map.of("error", "Invalid username or password"));
     }
 
     @ExceptionHandler(DisabledException.class)
     public ResponseEntity<Map<String, String>> handleDisabled(DisabledException ex) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(Map.of("error", "Your account is inactive. Contact your administrator."));
+        return respond(HttpStatus.FORBIDDEN, ex, Map.of("error", "Your account is inactive. Contact your administrator."));
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, String>> handleAccessDenied(AccessDeniedException ex) {
         // Our own denials carry a reason (e.g. "Only an admin can reopen a submitted report"); Spring's default does not.
         String msg = ex.getMessage() == null || "Access Denied".equalsIgnoreCase(ex.getMessage()) ? "You do not have permission to do this" : ex.getMessage();
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", msg));
+        return respond(HttpStatus.FORBIDDEN, ex, Map.of("error", msg));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleIllegalArgument(IllegalArgumentException ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", ex.getMessage()));
+        return respond(HttpStatus.BAD_REQUEST, ex, Map.of("error", ex.getMessage()));
     }
 
     // Unknown URLs (e.g. Swagger when disabled in prod) are a plain 404, not a logged server error.
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<Map<String, String>> handleNoResource(NoResourceFoundException ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Not found"));
+        return respond(HttpStatus.NOT_FOUND, ex, Map.of("error", "Not found"));
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<Map<String, String>> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
-        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(Map.of("error", "Method not allowed"));
+        return respond(HttpStatus.METHOD_NOT_ALLOWED, ex, Map.of("error", "Method not allowed"));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<Map<String, String>> handleMaxUpload(MaxUploadSizeExceededException ex) {
-        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(Map.of("error", "Uploaded file is too large"));
+        return respond(HttpStatus.PAYLOAD_TOO_LARGE, ex, Map.of("error", "Uploaded file is too large"));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -69,19 +85,18 @@ public class GlobalExceptionHandler {
         ex.getBindingResult().getFieldErrors().forEach(err ->
                 fields.putIfAbsent(err.getField(), err.getDefaultMessage()));
         String summary = fields.isEmpty() ? "Validation failed" : fields.values().iterator().next();
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", summary, "fields", fields));
+        return respond(HttpStatus.BAD_REQUEST, ex, Map.of("error", summary, "fields", fields));
     }
 
     /** A truck sampled again the same day: the person is shown who collected it and when, and may record it anyway. */
     @ExceptionHandler(RepeatSampleException.class)
     public ResponseEntity<Map<String, Object>> handleRepeatSample(RepeatSampleException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(Map.of("error", ex.getMessage(), "code", "SAMPLE_ALREADY_COLLECTED", "earlier", ex.getEarlier()));
+        return respond(HttpStatus.CONFLICT, ex, Map.of("error", ex.getMessage(), "code", "SAMPLE_ALREADY_COLLECTED", "earlier", ex.getEarlier()));
     }
 
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<Map<String, String>> handleConflict(ConflictException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", ex.getMessage()));
+        return respond(HttpStatus.CONFLICT, ex, Map.of("error", ex.getMessage()));
     }
 
     /** Malformed JSON, a wrong value type ("abc" for a number) or an unknown enum value: the client's fault, not a 500. */
@@ -94,35 +109,34 @@ public class GlobalExceptionHandler {
             String message = target != null && target.isEnum()
                     ? "Invalid value for " + field + ". Allowed: " + java.util.Arrays.toString(target.getEnumConstants())
                     : "Invalid value for " + field;
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", message, "fields", Map.of(field, message)));
+            return respond(HttpStatus.BAD_REQUEST, ex, Map.of("error", message, "fields", Map.of(field, message)));
         }
         if (cause instanceof com.fasterxml.jackson.databind.JsonMappingException jme && !jme.getPath().isEmpty()) {
             String field = jme.getPath().get(jme.getPath().size() - 1).getFieldName();
             String message = "Invalid value for " + field;
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", message, "fields", Map.of(field, message)));
+            return respond(HttpStatus.BAD_REQUEST, ex, Map.of("error", message, "fields", Map.of(field, message)));
         }
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "Malformed request body"));
+        return respond(HttpStatus.BAD_REQUEST, ex, Map.of("error", "Malformed request body"));
     }
 
     @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
             org.springframework.web.bind.MissingServletRequestParameterException.class,
             org.springframework.web.bind.MissingRequestHeaderException.class})
     public ResponseEntity<Map<String, String>> handleBadParameter(Exception ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "Invalid or missing request parameter"));
+        return respond(HttpStatus.BAD_REQUEST, ex, Map.of("error", "Invalid or missing request parameter"));
     }
 
     @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
     public ResponseEntity<Map<String, String>> handleConstraintViolation(jakarta.validation.ConstraintViolationException ex) {
         String msg = ex.getConstraintViolations().stream().map(jakarta.validation.ConstraintViolation::getMessage).findFirst().orElse("Validation failed");
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", msg));
+        return respond(HttpStatus.BAD_REQUEST, ex, Map.of("error", msg));
     }
 
     /** Safety net for unique keys / foreign keys / column overflow that slipped past validation (or two people at once). */
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, String>> handleDataIntegrity(org.springframework.dao.DataIntegrityViolationException ex) {
         String cause = String.valueOf(ex.getMostSpecificCause().getMessage());
-        log.warn("Data integrity violation: {}", cause);
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", integrityMessage(cause)));
+        return respond(HttpStatus.CONFLICT, ex, Map.of("error", integrityMessage(cause)));
     }
 
     static String integrityMessage(String cause) {
@@ -142,28 +156,22 @@ public class GlobalExceptionHandler {
     /** Two people changed the same record at the same moment (optimistic or pessimistic lock failure, deadlock). */
     @ExceptionHandler(org.springframework.dao.ConcurrencyFailureException.class)
     public ResponseEntity<Map<String, String>> handleConcurrency(org.springframework.dao.ConcurrencyFailureException ex) {
-        log.info("Concurrent change refused: {}", ex.getMessage());
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(Map.of("error", "Someone else changed this at the same moment. Reload to see the latest version, then try again."));
+        return respond(HttpStatus.CONFLICT, ex, Map.of("error", "Someone else changed this at the same moment. Reload to see the latest version, then try again."));
     }
 
     @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<Map<String, String>> handleMediaType(org.springframework.web.HttpMediaTypeNotSupportedException ex) {
-        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(Map.of("error", "Send the request as JSON"));
+        return respond(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ex, Map.of("error", "Send the request as JSON"));
     }
 
     /** An authentication failure other than a wrong password (e.g. a locked account) — never a 500. */
     @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
     public ResponseEntity<Map<String, String>> handleAuthentication(org.springframework.security.core.AuthenticationException ex) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Invalid username or password"));
+        return respond(HttpStatus.UNAUTHORIZED, ex, Map.of("error", "Invalid username or password"));
     }
-
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleGeneral(Exception ex) {
-        log.error("Unhandled exception", ex);
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(Map.of("error", "An unexpected error occurred"));
+        return respond(HttpStatus.INTERNAL_SERVER_ERROR, ex, Map.of("error", "An unexpected error occurred"));
     }
 }
