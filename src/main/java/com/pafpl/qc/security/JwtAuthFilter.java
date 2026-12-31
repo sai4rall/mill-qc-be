@@ -102,9 +102,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
                 auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(auth);
-                // On every log line of this request (cleared by RequestIdFilter).
-                MDC.put("userName", username);
-                if (userDetails instanceof UserPrincipal up && up.getOrgId() != null) MDC.put("orgId", String.valueOf(up.getOrgId()));
+                // On every log line of this request (cleared by TraceIdFilter).
+                MDC.put("user.name", username);
+                if (userDetails instanceof UserPrincipal up && up.getOrgId() != null) MDC.put("organization.id", String.valueOf(up.getOrgId()));
             }
         }
         filterChain.doFilter(request, response);

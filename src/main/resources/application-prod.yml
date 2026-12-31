@@ -1,7 +1,7 @@
 # Production (SPRING_PROFILES_ACTIVE=prod, set in k8s/backend.yaml).
 # Logs as JSON in Elastic Common Schema (ECS): one object per line with @timestamp, log.level, log.logger, message,
-# process.thread.name, service.*, error.type / error.message / error.stack_trace, and the request's requestId,
-# userName and orgId. Filebeat / Kibana read it without a parsing pipeline.
+# process.thread.name, service.*, error.type / error.message / error.stack_trace, and for a request its trace.id (UUID),
+# http.request.method, url.path, user.name and organization.id (monitoring/TraceIdFilter). Filebeat / Kibana read it without a parsing pipeline.
 logging:
   structured:
     format:

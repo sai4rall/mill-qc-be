@@ -1242,11 +1242,13 @@ class QualityReportsIntegrationTest {
         JsonNode notFound = call(get("/actuator/metrics/qc.errors?tag=status:404&tag=exception:ResourceNotFoundException"), null, null, 200);
         assertThat(notFound.get("measurements").get(0).get("value").asDouble()).isGreaterThanOrEqualTo(1);
 
-        // Every answer carries a request id (also on each log line); a sensible one from nginx is kept.
-        String rid = mvc.perform(get("/actuator/health")).andReturn().getResponse().getHeader("X-Request-Id");
-        assertThat(rid).isNotBlank();
-        assertThat(mvc.perform(get("/actuator/health").header("X-Request-Id", "abcdef0123456789"))
-                .andReturn().getResponse().getHeader("X-Request-Id")).isEqualTo("abcdef0123456789");
+        // Every answer carries a trace id, a UUID (also on each log line); nginx's is kept, anything else replaced.
+        String uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+        assertThat(mvc.perform(get("/actuator/health")).andReturn().getResponse().getHeader("X-Trace-Id")).matches(uuid);
+        assertThat(mvc.perform(get("/actuator/health").header("X-Trace-Id", "0d6c2a4e-9b1f-4c3d-8e7a-5f2b1c0d9e8a"))
+                .andReturn().getResponse().getHeader("X-Trace-Id")).isEqualTo("0d6c2a4e-9b1f-4c3d-8e7a-5f2b1c0d9e8a");
+        assertThat(mvc.perform(get("/actuator/health").header("X-Trace-Id", "not-a-uuid\nfake log line"))
+                .andReturn().getResponse().getHeader("X-Trace-Id")).matches(uuid);
 
         // Prometheus metrics, open without signing in: incoming requests, JVM, process, database pool, Tomcat.
         String metrics = mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk())

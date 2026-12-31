@@ -210,13 +210,15 @@ access-log line (`service.version`).
 
 | | Files on 192.168.0.247 | Content |
 |---|---|---|
-| Backend | `/var/log/mill-qc/qc-backend/<pod>.log` (+ rolled `*.gz`) | Spring Boot log, Elastic Common Schema (ECS) JSON: `@timestamp`, `log.level`, `log.logger`, `message`, `error.type/message/stack_trace`, `service.name/version/environment/node.name`, `requestId`, `userName`, `orgId` |
-| Web | `/var/log/mill-qc/qc-ui/<pod>-access-<day>.log` | nginx access log, ECS-style JSON: `http.request.id/method`, `http.response.status_code`, `url.original`, `client.ip`, `user_agent.original`, `nginx.request_time`, `nginx.upstream.*` |
+| Backend | `/var/log/mill-qc/qc-backend/<pod>.log` (+ rolled `*.gz`) | Spring Boot log, Elastic Common Schema (ECS) JSON: `@timestamp`, `log.level`, `log.logger`, `message`, `error.type/message/stack_trace`, `service.name/version/environment/node.name`; for requests `trace.id` (UUID), `http.request.method`, `url.path`, `user.name`, `organization.id` |
+| Web | `/var/log/mill-qc/qc-ui/<pod>-access-<day>.log` | nginx access log, ECS-style JSON: `trace.id` (UUID), `url.path`, `http.request.method`, `http.response.status_code`, `url.original`, `client.ip`, `user_agent.original`, `nginx.request_time`, `nginx.upstream.*` |
 
 - The same JSON also goes to stdout (`kubectl logs`). One JSON object per line; Filebeat can read the files with the
   `filestream` input and the `ndjson` parser (`/var/log/mill-qc/*/*.log`), no ingest pipeline needed.
-- One request can be followed from the web log to the backend log: nginx's `http.request.id` = the backend's
-  `requestId` (sent as `X-Request-Id`, also returned to the browser).
+- Every request gets a UUID trace id in nginx. It is on the request's access-log line and, sent as `X-Trace-Id`,
+  on every backend log line of that request, so in Kibana `trace.id : "<uuid>"` shows the whole request. API answers
+  return it in the `X-Trace-Id` header. Backend lines outside a request (start-up) have no trace id; each run of the
+  minute session sweep has its own (`event.action: session-sweep`).
 - Each pod writes its own file. The backend rolls daily and at 50 MB, keeps 30 days and at most 2 GB
   (`LOG_MAX_FILE_SIZE`, `LOG_MAX_HISTORY`, `LOG_TOTAL_SIZE_CAP`); nginx starts a new file each day. The CronJobs
   `qc-backend-log-cleanup` and `qc-ui-log-cleanup` delete files older than 30 days every night.

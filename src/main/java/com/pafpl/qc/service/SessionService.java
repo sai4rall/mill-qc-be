@@ -113,8 +113,15 @@ public class SessionService {
     @Scheduled(fixedDelayString = "${app.session.sweep-ms:60000}", initialDelay = 60_000)
     @Transactional
     public void sweep() {
-        LocalDateTime now = LocalDateTime.now();
-        sessions.findIdle(now.minusMinutes(idleMinutes)).forEach(s -> end(s, TIMEOUT, users.findById(s.getUserId()).orElse(null), now));
+        // Not a request: each run gets its own trace id for its log lines (url.path stays empty).
+        org.slf4j.MDC.put(com.pafpl.qc.monitoring.TraceIdFilter.TRACE_ID, java.util.UUID.randomUUID().toString());
+        org.slf4j.MDC.put("event.action", "session-sweep");
+        try {
+            LocalDateTime now = LocalDateTime.now();
+            sessions.findIdle(now.minusMinutes(idleMinutes)).forEach(s -> end(s, TIMEOUT, users.findById(s.getUserId()).orElse(null), now));
+        } finally {
+            org.slf4j.MDC.clear();
+        }
     }
 
     private boolean idle(UserSession s, LocalDateTime now) {
